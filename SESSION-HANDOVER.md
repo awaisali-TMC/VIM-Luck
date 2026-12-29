@@ -5,6 +5,17 @@ Handover from Claude Code sessions on this machine (`D:\VIM\VIM-Luck`). Read
 what is still open. (`HANDOFF.md` is the separate product feature-status doc.)
 Newest session first; §1–§5 below are from session 1 and are still accurate.
 
+## 2026-12-29: one invoice, several POs (client email 2026-11-27, point 7) — built, offline only
+
+The LAN box is **blocked by IT** (laptop on "Lucky-Cement" Wi-Fi 172.16.108.23, no route to 192.168.15.10; PuTTY times out),
+so nothing can be tried on AUP until IT opens it. The user chose to build point 7 meanwhile, with three decisions:
+**the goods receipts decide the split** (one line can go on two POs), **any number of POs**, **goods only** (freight stays
+one PO). Details in CLAUDE.md ("One invoice, several POs"). New: `services/invoice_pos.py`, `services/multi_po.py`,
+column `invoices.extra_po_ids`, endpoints `POST/DELETE /api/po-matching/invoices/{id}/extra-pos`, fake PO `4500009006`,
+`backend/test_multi_po.py`. All offline tests pass, build OK; **not checked in a browser or on AUP**.
+**AUP test when the box is back:** two POs of HAMZA TRADING with GRs of the same material; one invoice, add the second PO,
+tick GRs of both, check "what goes on each PO", park, and see in MIR4 one document with a row per GR and its PO.
+
 ## START HERE — state at the end of 2026-11-24, to pick up on 2026-11-25
 
 **Git:** `main` = `dev-shahzaib` = `6e32ca0` plus this note (the user asked for the merge at the end of 2026-11-24, fast-forward).

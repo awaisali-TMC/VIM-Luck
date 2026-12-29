@@ -10,13 +10,14 @@ left to the user.
 import bisect
 import json
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.invoice import Invoice
 from app.models.purchase_order import POMatchResult, PurchaseOrder
 from app.services.invoice_line_rules import route_invoice_lines
+from app.services.invoice_pos import invoice_po_ids
 from app.services.srn_list import listed_numbers
 
 
@@ -50,7 +51,9 @@ async def grs_on_other_invoices(db: AsyncSession, invoice: Invoice) -> dict[str,
     invoice (layout "delivery") bills no goods."""
     rows = (await db.execute(
         select(Invoice.id, Invoice.invoice_number, Invoice.parking_gr_refs).where(
-            Invoice.matched_po_id == invoice.matched_po_id, Invoice.id != invoice.id,
+            # GR keys are unique across POs; an invoice may hold several POs.
+            or_(Invoice.matched_po_id.in_(invoice_po_ids(invoice) or [-1]), Invoice.extra_po_ids.is_not(None)),
+            Invoice.id != invoice.id,
             Invoice.is_deleted == 0, Invoice.parking_gr_refs.is_not(None),
             Invoice.status.notin_(("posted", "exception")),
             Invoice.sap_layout.is_distinct_from("delivery"))

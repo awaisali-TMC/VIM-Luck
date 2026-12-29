@@ -93,6 +93,20 @@ export async function flipPOToInvoice(poId, payload = {}) {
 
 // ── PO Matching ─────────────────────────────────────
 
+export async function addExtraPO(invoiceId, poId, matchType = "2-way") {
+  // One invoice, several POs: match the invoice to a further PO.
+  const response = await api.post(`/api/po-matching/invoices/${invoiceId}/extra-pos`, {
+    po_id: poId,
+    match_type: matchType,
+  });
+  return response.data;
+}
+
+export async function removeExtraPO(invoiceId, poId) {
+  const response = await api.delete(`/api/po-matching/invoices/${invoiceId}/extra-pos/${poId}`);
+  return response.data;
+}
+
 export async function triggerPOMatch(invoiceId, poId, matchType = "2-way", tolerance = null) {
   const response = await api.post(`/api/po-matching/invoices/${invoiceId}/match`, {
     po_id: poId,

@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -32,6 +33,13 @@ async def trigger_po_match(
     req: TriggerMatchRequest,
     db: AsyncSession = Depends(get_db),
 ):
+    """Match the invoice to its (first) PO. Further POs: POST .../extra-pos."""
+    return await _match(invoice_id, req, db, primary=True)
+
+
+async def _match(invoice_id: int, req: TriggerMatchRequest, db: AsyncSession, primary: bool = True):
+    """Run the matching engine for one PO and store the result. `primary` = this
+    becomes the invoice's matched PO; otherwise it is one of its further POs."""
     # Load invoice with line items
     inv_result = await db.execute(
         select(Invoice)
@@ -181,20 +189,99 @@ async def trigger_po_match(
                 and po_line_unit(po_li):
             inv_li.unit = po_line_unit(po_li)
 
-    # GRs and delivery costs chosen on another PO mean nothing on this one.
-    if invoice.matched_po_id != req.po_id:
-        invoice.parking_gr_refs = None
-        invoice.sap_delivery = None
-
-    # Update convenience fields on invoice
-    invoice.matched_po_id = req.po_id
-    invoice.latest_po_match_status = result["match_status"]
+    if primary:
+        # GRs and delivery costs chosen on another PO mean nothing on this one,
+        # and further POs were added to the old one.
+        if invoice.matched_po_id != req.po_id:
+            invoice.parking_gr_refs = None
+            invoice.sap_delivery = None
+            invoice.extra_po_ids = None
+        # Update convenience fields on invoice
+        invoice.matched_po_id = req.po_id
+        invoice.latest_po_match_status = result["match_status"]
+    else:
+        invoice.parking_gr_refs = None     # the GR choice now spans another PO
 
     await db.commit()
     await db.refresh(match_result, ["line_matches"])
 
     # Build response with denormalized line data
     return _build_match_response(match_result, po, invoice)
+
+
+# ── Further POs of one invoice (client 2026-11-27, point 7) ─────
+
+class ExtraPORequest(BaseModel):
+    po_id: int
+    match_type: str = "2-way"
+
+
+def _norm(v):
+    return (v or "").strip().lstrip("0").upper()
+
+
+@router.post("/invoices/{invoice_id}/extra-pos")
+async def add_extra_po(invoice_id: int, body: ExtraPORequest, db: AsyncSession = Depends(get_db)):
+    """Add another PO to an invoice already matched to one. Its lines are matched
+    to that PO too; the goods receipts ticked across the POs decide the split."""
+    from app.routers.invoices import _locked_in_sap
+    from app.services.invoice_pos import extra_po_ids, set_extra_po_ids
+    invoice = (await db.execute(select(Invoice).where(Invoice.id == invoice_id))).scalars().first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not invoice.matched_po_id:
+        raise HTTPException(status_code=409, detail="Match the invoice to its first PO, then add more POs.")
+    if _locked_in_sap(invoice):
+        raise HTTPException(status_code=409, detail="The invoice is in SAP; its POs can't be changed.")
+    if body.po_id == invoice.matched_po_id or body.po_id in extra_po_ids(invoice):
+        raise HTTPException(status_code=409, detail="This PO is already on the invoice.")
+    if (invoice.sap_layout or "goods") != "goods":
+        raise HTTPException(status_code=422, detail=(
+            "An invoice with several POs parks goods only. Set Items to Park to Goods/service items first; "
+            "freight stays on an invoice with one PO."))
+    first = await db.get(PurchaseOrder, invoice.matched_po_id)
+    other = await db.get(PurchaseOrder, body.po_id)
+    if not other:
+        raise HTTPException(status_code=404, detail="Purchase Order not found")
+    # One SAP invoice has one vendor and one company code (re-checked live at park).
+    if first.sap_vendor_number and other.sap_vendor_number:
+        same_vendor = _norm(first.sap_vendor_number) == _norm(other.sap_vendor_number)
+    else:
+        same_vendor = _norm(first.vendor_name) == _norm(other.vendor_name)
+    if not same_vendor:
+        raise HTTPException(status_code=422, detail=(
+            f"PO {other.po_number} is from another vendor ({other.vendor_name}) than PO {first.po_number} "
+            f"({first.vendor_name}). One invoice can only have POs of one vendor."))
+    if first.company_code and other.company_code and _norm(first.company_code) != _norm(other.company_code):
+        raise HTTPException(status_code=422, detail=(
+            f"PO {other.po_number} is in company code {other.company_code}, PO {first.po_number} in "
+            f"{first.company_code}. One invoice can only have POs of one company code."))
+    result = await _match(invoice_id, TriggerMatchRequest(po_id=body.po_id, match_type=body.match_type), db, primary=False)
+    invoice = (await db.execute(select(Invoice).where(Invoice.id == invoice_id))).scalars().first()
+    set_extra_po_ids(invoice, extra_po_ids(invoice) + [body.po_id])
+    await db.commit()
+    return {"extra_po_ids": extra_po_ids(invoice), "match": result}
+
+
+@router.delete("/invoices/{invoice_id}/extra-pos/{po_id}")
+async def remove_extra_po(invoice_id: int, po_id: int, db: AsyncSession = Depends(get_db)):
+    """Take a further PO off the invoice (its match result goes with it)."""
+    from app.routers.invoices import _locked_in_sap
+    from app.services.invoice_pos import extra_po_ids, set_extra_po_ids
+    invoice = (await db.execute(select(Invoice).where(Invoice.id == invoice_id))).scalars().first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if _locked_in_sap(invoice):
+        raise HTTPException(status_code=409, detail="The invoice is in SAP; its POs can't be changed.")
+    if po_id not in extra_po_ids(invoice):
+        raise HTTPException(status_code=404, detail="This PO is not one of the invoice's further POs.")
+    for old in (await db.execute(select(POMatchResult).where(
+            POMatchResult.invoice_id == invoice_id, POMatchResult.po_id == po_id))).scalars().all():
+        await db.delete(old)
+    set_extra_po_ids(invoice, [i for i in extra_po_ids(invoice) if i != po_id])
+    invoice.parking_gr_refs = None
+    await db.commit()
+    return {"extra_po_ids": extra_po_ids(invoice)}
 
 
 # ── Get all match results for an invoice ───────────────────────

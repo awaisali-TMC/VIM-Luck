@@ -42,7 +42,7 @@ PO_PARTIAL = "4500009004"         # 30 laptops ordered, 18 received
 PO_SERVICE_NO_SES = "4700009003"  # service PO, no entry sheet ever accepted
 PO_PACKAGING = "4500009005"       # three items, fully received: the line-routing demo
 
-FIXTURE_PO_COUNT = 8  # EKKO rows in sap_fixtures/data.sql
+FIXTURE_PO_COUNT = 9  # EKKO rows in sap_fixtures/data.sql
 
 
 def expect(label, cond, extra=None):
@@ -150,7 +150,7 @@ def test_where():
 
     # SAP dates are YYYYMMDD strings, so range comparisons are string comparisons.
     expect("date range >= and <=",
-           count("EKKO", ["BEDAT >= '20260301' ", "AND BEDAT <= '20260331' "], ["EBELN", "BEDAT"]) == 2)
+           count("EKKO", ["BEDAT >= '20260301' ", "AND BEDAT <= '20260331' "], ["EBELN", "BEDAT"]) == 3)
 
     expect("empty OPTIONS returns everything", count("T001", [], ["BUKRS"]) == 1)
     expect("ROWCOUNT caps the result", count("EKKO", [], ["EBELN"], rowcount="2") == 2)

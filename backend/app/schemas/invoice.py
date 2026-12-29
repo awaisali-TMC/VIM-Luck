@@ -357,6 +357,7 @@ class InvoiceDetailResponse(BaseModel):
     parking_line_item_ids: Optional[list[int]] = None  # lines selected for parking (locked at submit)
     # PO matching
     matched_po_id: Optional[int] = None
+    extra_po_ids: list[int] = []         # further POs of the invoice
     latest_po_match_status: Optional[str] = None
 
     model_config = {"from_attributes": True}

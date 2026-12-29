@@ -44,7 +44,8 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
   // Also reload when the saved selection changes elsewhere (e.g. PO Matching's
   // "Find & Match" by delivery note / entry sheet ticks GRs for this invoice).
   const refsKey = invoice?.parking_gr_refs == null ? "-" : invoice.parking_gr_refs.join(",");
-  useEffect(() => { load(); }, [load, srnKey, refsKey]);
+  const poKey = (invoice?.extra_po_ids || []).join(",");
+  useEffect(() => { load(); }, [load, srnKey, refsKey, poKey]);
 
   // Nothing chosen yet and the backend has a suggestion: tick and save it once.
   useEffect(() => {
@@ -111,6 +112,7 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
   };
 
   const grs = data?.grs || [];
+  const severalPOs = (data?.po_numbers || []).length > 1;
   const closed = data?.closed || [];
   // Selected open quantity per PO item, to compare with what the invoice bills.
   const selectedByItem = {};
@@ -179,6 +181,7 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
             <thead>
               <tr className="text-2xs text-neutral-500 uppercase tracking-wider">
                 <th className="text-left py-1.5 px-2 w-8"></th>
+                {severalPOs && <th className="text-left py-1.5 px-2">PO</th>}
                 <th className="text-left py-1.5 px-2">GR document</th>
                 <th className="text-left py-1.5 px-2">Posted</th>
                 <th className="text-left py-1.5 px-2">PO item</th>
@@ -200,6 +203,7 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
                       onChange={() => toggle(g.gr_key)}
                     />
                   </td>
+                  {severalPOs && <td className="py-1.5 px-2 font-mono">{g.po_number}</td>}
                   <td className="py-1.5 px-2 font-mono">
                     {g.gr_doc}/{String(g.gr_item).replace(/^0+/, "")} <span className="text-neutral-400">{g.gr_year}</span>
                     {(g.srn || []).some((d) => d !== g.gr_doc) && <div className="text-2xs text-neutral-500">SRN {g.srn.join(", ")}</div>}
@@ -224,7 +228,7 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
               <tfoot>
                 <tr className="border-t-2 border-neutral-200 bg-neutral-25 font-semibold text-neutral-900">
                   <td className="py-2 px-2"></td>
-                  <td className="py-2 px-2" colSpan={3}>
+                  <td className="py-2 px-2" colSpan={severalPOs ? 4 : 3}>
                     Selected total <span className="font-normal text-neutral-500">({pickedRows.length} GR{pickedRows.length !== 1 ? "s" : ""})</span>
                   </td>
                   <td className="py-2 px-2 text-right">{fmtNum(sumOf("received"))} {pickedUnit}</td>
@@ -235,6 +239,26 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
               </tfoot>
             )}
           </table>
+          {severalPOs && (
+            <div className="mt-3 border border-neutral-200 rounded-md px-3 py-2 text-xs">
+              <div className="text-2xs font-semibold text-neutral-500 uppercase mb-1">Before parking: what goes on each PO</div>
+              {(data.po_numbers || []).map((n) => {
+                const rows = pickedRows.filter((g) => g.po_number === n);
+                return (
+                  <div key={n} className="flex justify-between py-0.5">
+                    <span className="font-mono">{n}</span>
+                    <span>{rows.length} GR{rows.length !== 1 ? "s" : ""} · {fmtNum(rows.reduce((t, g) => t + (g.open_qty || 0), 0))} {pickedUnit}
+                      <span className="font-mono ml-3">{fmtNum(rows.reduce((t, g) => t + (g.open_amount || 0), 0))}</span></span>
+                  </div>
+                );
+              })}
+              {(data.lines || []).map((l) => (
+                <div key={l.label} className="mt-1 text-2xs text-neutral-500">
+                  {l.label}: {fmtNum(l.quantity)} billed, can go on {l.on.join(" or ")}
+                </div>
+              ))}
+            </div>
+          )}
           {editable && data.suggested?.length > 0 && !isSuggested && (
             <div className="mt-2 text-2xs text-warning-dark">
               {data.suggested.length} receipt(s) {data.srn_count > 0 ? "of the GRN summary " : ""}add up to the billed quantity.

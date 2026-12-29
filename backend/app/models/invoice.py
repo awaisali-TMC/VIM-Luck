@@ -84,6 +84,7 @@ class Invoice(Base):
 
     # PO matching (denormalized convenience fields — source of truth is po_match_results)
     matched_po_id = Column(Integer, nullable=True)
+    extra_po_ids = Column(Text, nullable=True)   # JSON: further POs of the invoice (services/invoice_pos.py)
     latest_po_match_status = Column(String(30), nullable=True)
 
     # AI Confidence

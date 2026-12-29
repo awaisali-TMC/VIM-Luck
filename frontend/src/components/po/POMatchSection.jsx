@@ -4,6 +4,8 @@ import {
   getInvoiceMatches,
   autoSuggestPO,
   deleteMatchResult,
+  addExtraPO,
+  removeExtraPO,
 } from "../../services/purchaseOrderService";
 import { syncSAPGRN, lookupSAPReference, getOpenGRs } from "../../services/sapService";
 import { setParkingGRs } from "../../services/invoiceService";
@@ -26,7 +28,7 @@ import Card from "../common/Card";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 
-export default function POMatchSection({ invoiceId, poReference, onMatched, readOnly = false }) {
+export default function POMatchSection({ invoiceId, poReference, matchedPoId = null, extraPoIds = [], onMatched, readOnly = false }) {
   const [selectedPO, setSelectedPO] = useState(null);
   const [matchType, setMatchType] = useState("2-way");
   const [matching, setMatching] = useState(false);
@@ -43,6 +45,11 @@ export default function POMatchSection({ invoiceId, poReference, onMatched, read
   const [refNumber, setRefNumber] = useState("");
   const [refBusy, setRefBusy] = useState(false);
   const [refInfo, setRefInfo] = useState(null);
+  // One invoice, several POs (client 2026-11-27): the goods receipts ticked across
+  // them decide how much of each line goes on which PO.
+  const [addingPO, setAddingPO] = useState(false);
+  const [extraPO, setExtraPO] = useState(null);
+  const [extraBusy, setExtraBusy] = useState(false);
 
   // Load existing match results
   const loadMatches = useCallback(async () => {
@@ -181,6 +188,42 @@ export default function POMatchSection({ invoiceId, poReference, onMatched, read
   }, [refCategory, refNumber, invoiceId, handleRunMatch, onMatched]);
 
   const refOption = REFERENCE_CATEGORIES.find((c) => c.value === refCategory);
+
+  const invoicePOs = [matchedPoId, ...extraPoIds].filter(Boolean);
+  const poNumberOf = (id) => matchResults.find((r) => r.po_id === id)?.po_number || `#${id}`;
+
+  const handleAddPO = useCallback(async () => {
+    if (!extraPO) return;
+    setExtraBusy(true);
+    setError(null);
+    try {
+      await addExtraPO(invoiceId, extraPO.id, matchType);
+      setExtraPO(null);
+      setAddingPO(false);
+      await loadMatches();
+      onMatched?.();
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setError(typeof d === "string" ? d : "Could not add the PO.");
+    } finally {
+      setExtraBusy(false);
+    }
+  }, [extraPO, invoiceId, matchType, loadMatches, onMatched]);
+
+  const handleRemovePO = useCallback(async (poId) => {
+    setExtraBusy(true);
+    setError(null);
+    try {
+      await removeExtraPO(invoiceId, poId);
+      await loadMatches();
+      onMatched?.();
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setError(typeof d === "string" ? d : "Could not remove the PO.");
+    } finally {
+      setExtraBusy(false);
+    }
+  }, [invoiceId, loadMatches, onMatched]);
 
   const handleDeleteResult = useCallback(async (matchId) => {
     try {
@@ -344,6 +387,47 @@ export default function POMatchSection({ invoiceId, poReference, onMatched, read
             </div>
           )}
 
+          {/* POs on this invoice: the first one, and any further ones */}
+          {matchedPoId && (
+            <div className="border-t border-neutral-100 pt-3">
+              <div className="text-2xs font-semibold text-neutral-500 uppercase mb-1.5">POs on this invoice</div>
+              <div className="flex flex-wrap items-center gap-2">
+                {invoicePOs.map((id, i) => (
+                  <span key={id} className="inline-flex items-center gap-1.5 text-xs bg-brand-50 border border-brand-200 text-brand-700 rounded-full px-2.5 py-1">
+                    <span className="font-semibold">{poNumberOf(id)}</span>
+                    {i === 0 && <span className="text-2xs text-neutral-500">first</span>}
+                    {i > 0 && (
+                      <button type="button" onClick={() => handleRemovePO(id)} disabled={extraBusy}
+                        className="text-neutral-400 hover:text-danger-dark bg-transparent border-none cursor-pointer" title="Take this PO off the invoice">
+                        &#x2715;
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {!addingPO && (
+                  <Button size="xs" variant="secondary" onClick={() => setAddingPO(true)}>+ Add another PO</Button>
+                )}
+              </div>
+              {invoicePOs.length > 1 && (
+                <div className="mt-1.5 text-2xs text-neutral-500">
+                  Tick the goods receipts of each PO in the Goods Receipts card: they decide how much of each line goes on which PO.
+                  One SAP document, goods only.
+                </div>
+              )}
+              {addingPO && (
+                <div className="mt-2 max-w-xl">
+                  <POSearchBox onSelect={(po) => setExtraPO(po)} />
+                  <div className="mt-2 flex items-center gap-2">
+                    {extraPO && <span className="text-xs text-brand-700">{extraPO.po_number} <span className="text-neutral-500">{extraPO.vendor_name}</span></span>}
+                    <Button size="xs" onClick={handleAddPO} disabled={!extraPO || extraBusy}>{extraBusy ? "Adding…" : "Add and match"}</Button>
+                    <Button size="xs" variant="ghost" onClick={() => { setAddingPO(false); setExtraPO(null); }}>Cancel</Button>
+                  </div>
+                  <div className="mt-1 text-2xs text-neutral-500">Same vendor and company code as the first PO.</div>
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
             <div className="bg-danger-bg border border-danger-base rounded-base px-3 py-2">
               <span className="text-2xs text-danger-dark font-medium">{error}</span>
@@ -391,6 +475,9 @@ export default function POMatchSection({ invoiceId, poReference, onMatched, read
                 <span className="text-xs font-semibold text-neutral-800">
                   PO: {result.po_number || `#${result.po_id}`}
                 </span>
+                {invoicePOs.length > 1 && !invoicePOs.includes(result.po_id) && (
+                  <span className="text-2xs text-neutral-400">not on this invoice</span>
+                )}
                 <span className="text-2xs text-neutral-500">
                   {result.match_type} match
                 </span>

@@ -750,6 +750,9 @@ async def get_invoice_open_grs(invoice_id: int, db: AsyncSession = Depends(get_d
     if not settings.SAP_ENABLED:
         return {"po_number": po.po_number, "grs": [], "selected": selected, "message": "SAP is not enabled."}
     _ensure_dll()
+    from app.services.invoice_pos import extra_po_ids as _extra_po_ids
+    if _extra_po_ids(inv):
+        return await _open_grs_several_pos(db, inv, po, selected)
     from app.services.sap_po_service import fetch_gr_overview
     try:
         ov = await asyncio.to_thread(fetch_gr_overview, po.po_number)
@@ -765,7 +768,7 @@ async def get_invoice_open_grs(invoice_id: int, db: AsyncSession = Depends(get_d
     receipts = json.loads(inv.srn_list) if inv.srn_list else []
     for g in ov["open"]:
         g["listed"] = bool(listed_numbers(receipts, g))
-    return {"po_number": po.po_number, "grs": ov["open"], "closed": ov["closed"],
+    return {"po_number": po.po_number, "po_numbers": [po.po_number], "grs": ov["open"], "closed": ov["closed"],
             "ekbe_rows": ov["rows"], "unused": ov["unused"], "selected": selected,
             # chosen: a selection was saved, even an empty one (the user unticked all).
             "chosen": inv.parking_gr_refs is not None,
@@ -775,6 +778,38 @@ async def get_invoice_open_grs(invoice_id: int, db: AsyncSession = Depends(get_d
             "billed": {str(k): v for k, v in (await billed_by_po_item(db, inv, po)).items()},
             # The attached GRN summary: how many SRNs it lists, and what SAP disagrees with.
             "srn_count": len(receipts), "srn_problems": check_receipts(receipts, ov["open"], ov["closed"])}
+
+
+async def _open_grs_several_pos(db: AsyncSession, inv: Invoice, po, selected: list[str]) -> dict:
+    """The Goods Receipts card of an invoice with several POs: the open GRs of every
+    PO, what the ticked ones put on each PO, and each invoice line's POs."""
+    from app.services import multi_po
+    pos_all = await multi_po.invoice_pos(db, inv)
+    try:
+        ov = await multi_po.open_grs_of(pos_all)
+    except Exception as exc:
+        logger.exception("Open-GR read failed for POs %s", [p.po_number for p in pos_all])
+        reason = " ".join(f"{type(exc).__name__}: {exc}".split())[:300]
+        raise HTTPException(status_code=502, detail=f"Could not read goods receipts from SAP — {reason}")
+    receipts = json.loads(inv.srn_list) if inv.srn_list else []
+    for g in ov["open"]:
+        g["listed"] = bool(listed_numbers(receipts, g))
+    groups, _ = await multi_po.line_groups(db, inv, pos_all, multi_po.saved_selection(inv))
+    numbers = {p.id: p.po_number for p in pos_all}
+    suggested = await multi_po.suggest(db, inv, pos_all, ov["open"])
+    return {
+        "po_number": po.po_number, "po_numbers": [p.po_number for p in pos_all],
+        "grs": ov["open"], "closed": ov["closed"], "ekbe_rows": ov["rows"], "unused": ov["unused"],
+        "selected": selected, "chosen": inv.parking_gr_refs is not None, "suggested": suggested,
+        "why_not": None if suggested else (
+            "no single combination of the open receipts of these POs adds up to each invoice line; tick them by hand."),
+        "billed": {},
+        # Before parking: what the ticked GRs put on each PO, and where each line can go.
+        "allocation": multi_po.allocation(groups, ov["open"], selected),
+        "lines": [{"label": g.label(), "quantity": round(g.quantity, 3), "amount": round(g.amount, 2),
+                   "on": sorted(f"{numbers[p]} item {i}" for p, i in g.cands)} for g in groups],
+        "srn_count": len(receipts), "srn_problems": check_receipts(receipts, ov["open"], ov["closed"]),
+    }
 
 
 def _other_vendor(cost_vendor: str, vendor_number: str | None) -> bool:
@@ -807,6 +842,10 @@ async def get_invoice_delivery_costs(invoice_id: int, db: AsyncSession = Depends
     chosen = json.loads(inv.sap_delivery) if inv.sap_delivery else []
     if not inv.matched_po_id:
         return {"costs": [], "chosen": chosen, "message": "Match a PO first."}
+    from app.services.invoice_pos import extra_po_ids as _extra_po_ids
+    if _extra_po_ids(inv):
+        return {"costs": [], "chosen": chosen, "message": (
+            "This invoice has several POs, so it parks goods only. Freight is parked on an invoice with one PO.")}
     po = (await db.execute(select(PurchaseOrder).options(selectinload(PurchaseOrder.line_items))
                            .where(PurchaseOrder.id == inv.matched_po_id))).scalar_one_or_none()
     if not po or not settings.SAP_ENABLED:
@@ -1452,214 +1491,256 @@ async def post_invoice_to_sap_endpoint(
             detail="Company code not found. Provide it in the request or ensure PO has one in SAP.",
         )
 
-    # ── Build line items for BAPI — one row per PO item ─────────
-    # SAP rejects ITEMDATA that references the same PO item twice ("Document
-    # contains same order item more than once"). So: map each invoice line to a
-    # PO item using the saved match pairing (or the PO's only item), aggregate
-    # amounts/quantities per PO item, and REFUSE any selected line that has no PO
-    # counterpart (e.g. an extra delivery-charge line not present on the PO): the
-    # park payload has no row type for it, and guessing a PO item would park the
-    # wrong amount.
-    from app.models.purchase_order import POMatchResult
-
-    po_lines = sorted(sap_po.get("line_items", []), key=lambda x: x.get("item_number", 0))
-    po_item_units = {pl.get("item_number"): (pl.get("unit") or "ST") for pl in po_lines}
-
-    # invoice_line_item_id -> PO item number, from the most recent match result
-    inv_to_po_item: dict[int, int] = {}
-    mr_res = await db.execute(
-        select(POMatchResult)
-        .options(selectinload(POMatchResult.line_matches))
-        .where(
-            POMatchResult.invoice_id == invoice_id,
-            POMatchResult.po_id == invoice.matched_po_id,
-        )
-        .order_by(POMatchResult.created_at.desc())
-    )
-    match_result = mr_res.scalars().first()
-    if match_result:
-        po_li_item_no = {li.id: li.item_number for li in po.line_items}
-        for lm in match_result.line_matches:
-            if lm.invoice_line_item_id and lm.po_line_item_id:
-                item_no = po_li_item_no.get(lm.po_line_item_id)
-                if item_no is not None:
-                    inv_to_po_item[lm.invoice_line_item_id] = item_no
-
-    # When the PO has a single line item — common for service POs, where several
-    # invoice detail lines (e.g. inspection + mobilization) roll up into one
-    # service line — every invoice line aggregates into that one PO item. Without
-    # this, the positional fallback below only maps the first N invoice lines
-    # (N = PO line count) and silently drops the rest, under-parking the invoice.
-    single_po_item = po_lines[0].get("item_number") if len(po_lines) == 1 else None
-
-    # Which invoice lines to park: the request's explicit selection wins;
-    # otherwise fall back to the selection persisted on the invoice at
-    # submit-for-approval (parking_line_item_ids). None = all lines.
-    selected_ids = None
-    if req.line_item_ids is not None:
-        selected_ids = set(req.line_item_ids)
-    elif invoice.parking_line_item_ids:
-        try:
-            import json as _json
-            selected_ids = set(_json.loads(invoice.parking_line_item_ids)) or None
-        except Exception:
-            selected_ids = None
-
-    routed, unrouted = route_invoice_lines(
-        invoice.line_items, selected_ids, inv_to_po_item, single_po_item
-    )
-    if unrouted and eff_layout in ("goods", "both"):
-        # Not on this PO: refuse by name instead of guessing an item or dropping
-        # the line (the SAP document would silently total less than the invoice).
-        matching_missing = (
-            single_po_item is None
-            and (match_result is None or not match_result.line_matches)
-        )
-        raise HTTPException(
-            status_code=422,
-            detail=unrouted_lines_message(unrouted, po.po_number, matching_missing),
-        )
-
-    agg: dict[int, dict] = {}
-    # Which invoice lines fed each PO item — so a rule violation can name the
-    # line the user has to fix, not just the PO item it aggregated into.
-    line_ids_by_po_item: dict[int, list] = {}
-    for inv_line in invoice.line_items:
-        item_no = routed.get(inv_line.id)
-        if item_no is None:
-            continue  # not selected (unrouted lines were refused above)
-        row = agg.setdefault(item_no, {"amount": 0.0, "quantity": 0.0, "po_unit": po_item_units.get(item_no, "ST")})
-        row["amount"] += float(inv_line.amount or 0)
-        row["quantity"] += float(inv_line.quantity or 0)
-        line_ids_by_po_item.setdefault(item_no, []).append(inv_line.id)
-
-    goods_items = [
-        {
-            "po_item": item_no,
-            "amount": v["amount"],
-            "quantity": v["quantity"],
-            "po_unit": v["po_unit"],
-            "tax_code": eff_tax_code,
-        }
-        for item_no, v in sorted(agg.items())
-    ]
-
-    # Items under GR-based invoice verification must reference the receipt doc,
-    # else SAP rejects: service items (PSTYP=9, confirmed via a Service Entry
-    # Sheet) need SHEET_NO/SHEET_ITEM (or SE 509); goods items with WEBRE='X'
-    # need REF_DOC/REF_DOC_YEAR/REF_DOC_IT (or "Fill in mandatory field
-    # REF_DOC…"). Both references come from the same EKBE (GR) history.
-    service_po_items = {pl.get("item_number") for pl in po_lines if pl.get("is_service")}
-    grbased_po_items = {pl.get("item_number") for pl in po_lines if pl.get("gr_based_iv")}
-
-    # A goods line with an amount but no quantity would reach the BAPI as
-    # QUANTITY=0 — a document billing a real amount for zero units — because the
-    # value is defaulted to 0 both here (`or 0`, above) and in
-    # sap_invoice_post.py. Refuse it instead. Service items are exempt: they are
-    # value-based and SAP rejects QUANTITY on them. Checked here rather than in
-    # the aggregation loop because `service_po_items` is only known now.
-    zero_qty = find_zero_quantity_goods(agg, service_po_items, line_ids_by_po_item)
-    if zero_qty:
-        raise HTTPException(status_code=422, detail=zero_quantity_message(zero_qty))
-
-    needs_ref = service_po_items | grbased_po_items
-    if needs_ref and any(gi["po_item"] in needs_ref for gi in goods_items):
-        from app.services.sap_po_service import fetch_service_grn_refs
-        try:
-            gr_refs = fetch_service_grn_refs(po.po_number)
-        except Exception:
-            logger.exception("Failed to read GR/entry-sheet refs for PO %s", po.po_number)
-            raise HTTPException(status_code=502, detail="Could not read goods-receipt data from SAP.")
-        for gi in goods_items:
-            item_no = gi["po_item"]
-            is_service = item_no in service_po_items
-            is_grbased = item_no in grbased_po_items
-            if not (is_service or is_grbased):
-                continue
-            ref = gr_refs.get(item_no)
-            has_service_ref = ref and ref.get("sheet_no")
-            has_goods_ref = ref and ref.get("ref_doc")
-            if is_service and not has_service_ref:
-                raise HTTPException(status_code=422, detail=(
-                    f"PO {po.po_number} item {item_no} is a service line with no accepted "
-                    "Service Entry Sheet in SAP. Enter and accept the service (ML81N) first."))
-            if is_grbased and not is_service and not has_goods_ref:
-                raise HTTPException(status_code=422, detail=(
-                    f"PO {po.po_number} item {item_no} needs a goods receipt before invoicing "
-                    "(GR-based invoice verification). Post the goods receipt (MIGO) first."))
-            if is_service:
-                gi["sheet_no"] = ref["sheet_no"]
-                gi["sheet_item"] = ref["sheet_item"]
-            else:
-                gi["ref_doc"] = ref["ref_doc"]
-                gi["ref_doc_year"] = ref["ref_doc_year"]
-                gi["ref_doc_item"] = ref["ref_doc_item"]
-
-    # ── Lucky Cement (observation F): park against the GRs the user ticked ──
-    # One ITEMDATA row per selected GR (its open quantity, REF_DOC = that GR),
-    # replacing the default "latest GR" reference for those PO items. Items
-    # with no ticked GR keep the default. Service items are not affected.
-    gr_selection = json.loads(invoice.parking_gr_refs) if invoice.parking_gr_refs else []
-    gr_auto = False
-    open_grs: dict[str, dict] = {}
-    if eff_layout in ("goods", "both") and (
-            gr_selection or any(gi["po_item"] in grbased_po_items - service_po_items for gi in goods_items)):
-        from app.services.sap_po_service import fetch_open_grs
-        try:
-            open_grs = {g["gr_key"]: g for g in await asyncio.to_thread(fetch_open_grs, po.po_number)}
-        except Exception:
-            logger.exception("Open-GR read failed for PO %s", po.po_number)
-            raise HTTPException(status_code=502, detail="Could not read goods receipts from SAP.")
-        if invoice.parking_gr_refs is None:
-            # Nobody chose (the card was never opened): what it would have ticked.
-            gr_selection = await choose_grs(
-                db, invoice,
-                {gi["po_item"]: gi["quantity"] for gi in goods_items
-                 if gi["po_item"] in grbased_po_items - service_po_items},
-                list(open_grs.values()))
-            gr_auto = bool(gr_selection)
-        # A GR-based item with no ticked GR goes on its latest GR as ONE row. That
-        # only holds while the bill fits that GR: 424.94 MT once went on a 74.16 MT
-        # receipt (invoice 58, PO 1010027885, 2026-11-24).
-        ticked_items = {open_grs[k]["po_item"] for k in gr_selection if k in open_grs}
-        for gi in goods_items:
-            if gi["po_item"] not in grbased_po_items - service_po_items or gi["po_item"] in ticked_items:
-                continue
-            latest = open_grs.get(f"{gi['ref_doc_year']}/{str(gi['ref_doc']).zfill(10)}/{str(gi['ref_doc_item']).zfill(4)}")
-            open_qty = latest["open_qty"] if latest else 0.0
-            if round(float(gi["quantity"]) - open_qty, 3) > 0.001:
-                raise HTTPException(status_code=422, detail=(
-                    f"PO item {gi['po_item']}: the invoice bills {gi['quantity']:g}, but the latest goods receipt "
-                    f"({gi['ref_doc']}) has only {open_qty:g} open. Tick the goods receipts this invoice covers in "
-                    "the Goods Receipts card."))
-    if gr_selection and eff_layout in ("goods", "both"):
-        from app.services.sap_po_service import split_by_grs
-        gone = [k for k in gr_selection if k not in open_grs]
-        if gone:
+    # ── Several POs on one invoice (client 2026-11-27, point 7): goods only ──
+    # The goods receipts ticked across the POs decide which PO gets how much of
+    # each invoice line; one ITEMDATA row per GR, each with its own PO_NUMBER.
+    from app.services.invoice_pos import extra_po_ids as _extra_po_ids
+    multi_po_ids = _extra_po_ids(invoice)
+    if multi_po_ids:
+        from app.services import multi_po
+        from app.services.sap_po_service import fetch_po_detail as _fetch_po_detail
+        if eff_layout != "goods":
             raise HTTPException(status_code=422, detail=(
-                "These selected goods receipts are no longer open in SAP (already invoiced or "
-                f"reversed): {', '.join(k.split('/')[1] + '/' + k.split('/')[2] for k in gone)}. "
-                "Refresh the Goods Receipts list and select again."))
-        by_item: dict[int, list] = {}
-        for k in gr_selection:
-            g = open_grs[k]
-            by_item.setdefault(g["po_item"], []).append(g)
-        stray = sorted(set(by_item) - {gi["po_item"] for gi in goods_items})
-        if stray:
-            raise HTTPException(status_code=422, detail=(
-                f"Goods receipts are selected for PO item(s) {', '.join(map(str, stray))}, "
-                "but no invoice line is parked on them. Untick them or select those lines."))
-        split_items = []
+                "An invoice with several POs parks goods only. Set Items to Park to Goods/service items; "
+                "freight is parked on an invoice with one PO."))
+        pos_all = await multi_po.load_pos(db, [po.id, *multi_po_ids])
+        sap_pos = {po.id: sap_po}
+        for p in pos_all[1:]:
+            try:
+                detail = await asyncio.to_thread(_fetch_po_detail, p.po_number)
+            except Exception as exc:
+                logger.exception("Failed to fetch PO %s from SAP", p.po_number)
+                raise HTTPException(status_code=502,
+                                    detail=f"Failed to fetch PO {p.po_number} from SAP: {_sap_error_detail(exc)}")
+            if not detail:
+                raise HTTPException(status_code=404, detail=f"PO {p.po_number} not found in SAP. Cannot post invoice.")
+            sap_pos[p.id] = detail
+        problem = multi_po.same_party_problem(pos_all, sap_pos)
+        if problem:
+            raise HTTPException(status_code=422, detail=problem)
+        selected_ids = None
+        if req.line_item_ids is not None:
+            selected_ids = set(req.line_item_ids)
+        elif invoice.parking_line_item_ids:
+            selected_ids = multi_po.saved_selection(invoice)
         try:
-            for gi in goods_items:
-                grs_for = by_item.get(gi["po_item"])
-                if grs_for and gi["po_item"] not in service_po_items:
-                    split_items.extend(split_by_grs(gi, sorted(grs_for, key=lambda g: (g["posting_date"], g["gr_key"]))))
-                else:
-                    split_items.append(gi)
+            goods_items, gr_selection, gr_auto = await multi_po.build_goods_items(
+                db, invoice, pos_all, sap_pos, selected_ids, eff_tax_code)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
-        goods_items = split_items
+        except Exception:
+            logger.exception("Goods receipts of POs %s not read", [p.po_number for p in pos_all])
+            raise HTTPException(status_code=502, detail="Could not read goods receipts from SAP.")
+        po_item_units = {}
+    else:
+        # ── Build line items for BAPI — one row per PO item ─────────
+        # SAP rejects ITEMDATA that references the same PO item twice ("Document
+        # contains same order item more than once"). So: map each invoice line to a
+        # PO item using the saved match pairing (or the PO's only item), aggregate
+        # amounts/quantities per PO item, and REFUSE any selected line that has no PO
+        # counterpart (e.g. an extra delivery-charge line not present on the PO): the
+        # park payload has no row type for it, and guessing a PO item would park the
+        # wrong amount.
+        from app.models.purchase_order import POMatchResult
+
+        po_lines = sorted(sap_po.get("line_items", []), key=lambda x: x.get("item_number", 0))
+        po_item_units = {pl.get("item_number"): (pl.get("unit") or "ST") for pl in po_lines}
+
+        # invoice_line_item_id -> PO item number, from the most recent match result
+        inv_to_po_item: dict[int, int] = {}
+        mr_res = await db.execute(
+            select(POMatchResult)
+            .options(selectinload(POMatchResult.line_matches))
+            .where(
+                POMatchResult.invoice_id == invoice_id,
+                POMatchResult.po_id == invoice.matched_po_id,
+            )
+            .order_by(POMatchResult.created_at.desc())
+        )
+        match_result = mr_res.scalars().first()
+        if match_result:
+            po_li_item_no = {li.id: li.item_number for li in po.line_items}
+            for lm in match_result.line_matches:
+                if lm.invoice_line_item_id and lm.po_line_item_id:
+                    item_no = po_li_item_no.get(lm.po_line_item_id)
+                    if item_no is not None:
+                        inv_to_po_item[lm.invoice_line_item_id] = item_no
+
+        # When the PO has a single line item — common for service POs, where several
+        # invoice detail lines (e.g. inspection + mobilization) roll up into one
+        # service line — every invoice line aggregates into that one PO item. Without
+        # this, the positional fallback below only maps the first N invoice lines
+        # (N = PO line count) and silently drops the rest, under-parking the invoice.
+        single_po_item = po_lines[0].get("item_number") if len(po_lines) == 1 else None
+
+        # Which invoice lines to park: the request's explicit selection wins;
+        # otherwise fall back to the selection persisted on the invoice at
+        # submit-for-approval (parking_line_item_ids). None = all lines.
+        selected_ids = None
+        if req.line_item_ids is not None:
+            selected_ids = set(req.line_item_ids)
+        elif invoice.parking_line_item_ids:
+            try:
+                import json as _json
+                selected_ids = set(_json.loads(invoice.parking_line_item_ids)) or None
+            except Exception:
+                selected_ids = None
+
+        routed, unrouted = route_invoice_lines(
+            invoice.line_items, selected_ids, inv_to_po_item, single_po_item
+        )
+        if unrouted and eff_layout in ("goods", "both"):
+            # Not on this PO: refuse by name instead of guessing an item or dropping
+            # the line (the SAP document would silently total less than the invoice).
+            matching_missing = (
+                single_po_item is None
+                and (match_result is None or not match_result.line_matches)
+            )
+            raise HTTPException(
+                status_code=422,
+                detail=unrouted_lines_message(unrouted, po.po_number, matching_missing),
+            )
+
+        agg: dict[int, dict] = {}
+        # Which invoice lines fed each PO item — so a rule violation can name the
+        # line the user has to fix, not just the PO item it aggregated into.
+        line_ids_by_po_item: dict[int, list] = {}
+        for inv_line in invoice.line_items:
+            item_no = routed.get(inv_line.id)
+            if item_no is None:
+                continue  # not selected (unrouted lines were refused above)
+            row = agg.setdefault(item_no, {"amount": 0.0, "quantity": 0.0, "po_unit": po_item_units.get(item_no, "ST")})
+            row["amount"] += float(inv_line.amount or 0)
+            row["quantity"] += float(inv_line.quantity or 0)
+            line_ids_by_po_item.setdefault(item_no, []).append(inv_line.id)
+
+        goods_items = [
+            {
+                "po_item": item_no,
+                "amount": v["amount"],
+                "quantity": v["quantity"],
+                "po_unit": v["po_unit"],
+                "tax_code": eff_tax_code,
+            }
+            for item_no, v in sorted(agg.items())
+        ]
+
+        # Items under GR-based invoice verification must reference the receipt doc,
+        # else SAP rejects: service items (PSTYP=9, confirmed via a Service Entry
+        # Sheet) need SHEET_NO/SHEET_ITEM (or SE 509); goods items with WEBRE='X'
+        # need REF_DOC/REF_DOC_YEAR/REF_DOC_IT (or "Fill in mandatory field
+        # REF_DOC…"). Both references come from the same EKBE (GR) history.
+        service_po_items = {pl.get("item_number") for pl in po_lines if pl.get("is_service")}
+        grbased_po_items = {pl.get("item_number") for pl in po_lines if pl.get("gr_based_iv")}
+
+        # A goods line with an amount but no quantity would reach the BAPI as
+        # QUANTITY=0 — a document billing a real amount for zero units — because the
+        # value is defaulted to 0 both here (`or 0`, above) and in
+        # sap_invoice_post.py. Refuse it instead. Service items are exempt: they are
+        # value-based and SAP rejects QUANTITY on them. Checked here rather than in
+        # the aggregation loop because `service_po_items` is only known now.
+        zero_qty = find_zero_quantity_goods(agg, service_po_items, line_ids_by_po_item)
+        if zero_qty:
+            raise HTTPException(status_code=422, detail=zero_quantity_message(zero_qty))
+
+        needs_ref = service_po_items | grbased_po_items
+        if needs_ref and any(gi["po_item"] in needs_ref for gi in goods_items):
+            from app.services.sap_po_service import fetch_service_grn_refs
+            try:
+                gr_refs = fetch_service_grn_refs(po.po_number)
+            except Exception:
+                logger.exception("Failed to read GR/entry-sheet refs for PO %s", po.po_number)
+                raise HTTPException(status_code=502, detail="Could not read goods-receipt data from SAP.")
+            for gi in goods_items:
+                item_no = gi["po_item"]
+                is_service = item_no in service_po_items
+                is_grbased = item_no in grbased_po_items
+                if not (is_service or is_grbased):
+                    continue
+                ref = gr_refs.get(item_no)
+                has_service_ref = ref and ref.get("sheet_no")
+                has_goods_ref = ref and ref.get("ref_doc")
+                if is_service and not has_service_ref:
+                    raise HTTPException(status_code=422, detail=(
+                        f"PO {po.po_number} item {item_no} is a service line with no accepted "
+                        "Service Entry Sheet in SAP. Enter and accept the service (ML81N) first."))
+                if is_grbased and not is_service and not has_goods_ref:
+                    raise HTTPException(status_code=422, detail=(
+                        f"PO {po.po_number} item {item_no} needs a goods receipt before invoicing "
+                        "(GR-based invoice verification). Post the goods receipt (MIGO) first."))
+                if is_service:
+                    gi["sheet_no"] = ref["sheet_no"]
+                    gi["sheet_item"] = ref["sheet_item"]
+                else:
+                    gi["ref_doc"] = ref["ref_doc"]
+                    gi["ref_doc_year"] = ref["ref_doc_year"]
+                    gi["ref_doc_item"] = ref["ref_doc_item"]
+
+        # ── Lucky Cement (observation F): park against the GRs the user ticked ──
+        # One ITEMDATA row per selected GR (its open quantity, REF_DOC = that GR),
+        # replacing the default "latest GR" reference for those PO items. Items
+        # with no ticked GR keep the default. Service items are not affected.
+        gr_selection = json.loads(invoice.parking_gr_refs) if invoice.parking_gr_refs else []
+        gr_auto = False
+        open_grs: dict[str, dict] = {}
+        if eff_layout in ("goods", "both") and (
+                gr_selection or any(gi["po_item"] in grbased_po_items - service_po_items for gi in goods_items)):
+            from app.services.sap_po_service import fetch_open_grs
+            try:
+                open_grs = {g["gr_key"]: g for g in await asyncio.to_thread(fetch_open_grs, po.po_number)}
+            except Exception:
+                logger.exception("Open-GR read failed for PO %s", po.po_number)
+                raise HTTPException(status_code=502, detail="Could not read goods receipts from SAP.")
+            if invoice.parking_gr_refs is None:
+                # Nobody chose (the card was never opened): what it would have ticked.
+                gr_selection = await choose_grs(
+                    db, invoice,
+                    {gi["po_item"]: gi["quantity"] for gi in goods_items
+                     if gi["po_item"] in grbased_po_items - service_po_items},
+                    list(open_grs.values()))
+                gr_auto = bool(gr_selection)
+            # A GR-based item with no ticked GR goes on its latest GR as ONE row. That
+            # only holds while the bill fits that GR: 424.94 MT once went on a 74.16 MT
+            # receipt (invoice 58, PO 1010027885, 2026-11-24).
+            ticked_items = {open_grs[k]["po_item"] for k in gr_selection if k in open_grs}
+            for gi in goods_items:
+                if gi["po_item"] not in grbased_po_items - service_po_items or gi["po_item"] in ticked_items:
+                    continue
+                latest = open_grs.get(f"{gi['ref_doc_year']}/{str(gi['ref_doc']).zfill(10)}/{str(gi['ref_doc_item']).zfill(4)}")
+                open_qty = latest["open_qty"] if latest else 0.0
+                if round(float(gi["quantity"]) - open_qty, 3) > 0.001:
+                    raise HTTPException(status_code=422, detail=(
+                        f"PO item {gi['po_item']}: the invoice bills {gi['quantity']:g}, but the latest goods receipt "
+                        f"({gi['ref_doc']}) has only {open_qty:g} open. Tick the goods receipts this invoice covers in "
+                        "the Goods Receipts card."))
+        if gr_selection and eff_layout in ("goods", "both"):
+            from app.services.sap_po_service import split_by_grs
+            gone = [k for k in gr_selection if k not in open_grs]
+            if gone:
+                raise HTTPException(status_code=422, detail=(
+                    "These selected goods receipts are no longer open in SAP (already invoiced or "
+                    f"reversed): {', '.join(k.split('/')[1] + '/' + k.split('/')[2] for k in gone)}. "
+                    "Refresh the Goods Receipts list and select again."))
+            by_item: dict[int, list] = {}
+            for k in gr_selection:
+                g = open_grs[k]
+                by_item.setdefault(g["po_item"], []).append(g)
+            stray = sorted(set(by_item) - {gi["po_item"] for gi in goods_items})
+            if stray:
+                raise HTTPException(status_code=422, detail=(
+                    f"Goods receipts are selected for PO item(s) {', '.join(map(str, stray))}, "
+                    "but no invoice line is parked on them. Untick them or select those lines."))
+            split_items = []
+            try:
+                for gi in goods_items:
+                    grs_for = by_item.get(gi["po_item"])
+                    if grs_for and gi["po_item"] not in service_po_items:
+                        split_items.extend(split_by_grs(gi, sorted(grs_for, key=lambda g: (g["posting_date"], g["gr_key"]))))
+                    else:
+                        split_items.append(gi)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            goods_items = split_items
 
     # Planned delivery costs (freight conditions, e.g. FRC1) read live from SAP
     # (EKBZ): only those ticked on the invoice (sap_delivery), each with its own

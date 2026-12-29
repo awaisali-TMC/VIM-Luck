@@ -260,7 +260,8 @@ def post_invoice_to_sap(
             po_item = str(li.get("po_item", idx * 10)).zfill(5)
             item_row = {
                 "INVOICE_DOC_ITEM": str(idx).zfill(6),
-                "PO_NUMBER": po_num,
+                # Several POs on one invoice: each row names its own (client 2026-11-27 #7).
+                "PO_NUMBER": str(li.get("po_number") or po_num).strip().zfill(10),
                 "PO_ITEM": po_item,
                 "TAX_CODE": li.get("tax_code", tax_code),
                 "ITEM_AMOUNT": str(li.get("amount", 0)),

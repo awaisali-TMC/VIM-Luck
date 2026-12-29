@@ -49,6 +49,7 @@ from app.services.duplicate_detection import (
 from app.services.invoice_classifier import classify_invoice
 from app.services.po_units import missing_line_units
 from app.services import sap_messages
+from app.services.invoice_pos import extra_po_ids
 from app.services.srn_list import clean_receipts, share_receipts
 
 logger = logging.getLogger(__name__)
@@ -297,6 +298,7 @@ def _build_detail_response(invoice: Invoice) -> InvoiceDetailResponse:
         sap_delivery=(json.loads(invoice.sap_delivery) if invoice.sap_delivery else None),
         # PO matching
         matched_po_id=invoice.matched_po_id,
+        extra_po_ids=extra_po_ids(invoice),
         latest_po_match_status=invoice.latest_po_match_status,
     )
 
@@ -1140,6 +1142,7 @@ async def update_invoice(
             await db.execute(sa_delete(POLineMatchDetail).where(POLineMatchDetail.match_result_id.in_(mr_ids)))
             await db.execute(sa_delete(POMatchResult).where(POMatchResult.id.in_(mr_ids)))
             invoice.matched_po_id = None
+            invoice.extra_po_ids = None
             invoice.latest_po_match_status = None
             invoice.parking_gr_refs = None
             invoice.sap_delivery = None

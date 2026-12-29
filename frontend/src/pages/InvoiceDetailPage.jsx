@@ -233,13 +233,18 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
       .then((data) => {
         if (cancelled) return;
         const results = Array.isArray(data) ? data : data?.matches || [];
-        const result = results.find((r) => r.po_id === invoice.matched_po_id) || results[0];
+        // Every PO of the invoice counts: a line is on a PO when any of them carries it.
+        const poIds = [invoice.matched_po_id, ...(invoice.extra_po_ids || [])];
+        const used = poIds.map((id) => results.find((r) => r.po_id === id)).filter(Boolean);
+        const picked = used.length ? used : results.slice(0, 1);
         const statusMap = {};
         let poItems = 0; // every PO line appears once in line_matches, paired or not
-        for (const lm of result?.line_matches || []) {
-          if (lm.po_line_item_id != null) poItems += 1;
-          if (lm.invoice_line_item_id != null) {
-            statusMap[lm.invoice_line_item_id] = lm.po_line_item_id != null ? "matched" : "unmatched";
+        for (const result of picked) {
+          for (const lm of result?.line_matches || []) {
+            if (lm.po_line_item_id != null) poItems += 1;
+            if (lm.invoice_line_item_id != null && statusMap[lm.invoice_line_item_id] !== "matched") {
+              statusMap[lm.invoice_line_item_id] = lm.po_line_item_id != null ? "matched" : "unmatched";
+            }
           }
         }
         const hasData = Object.keys(statusMap).length > 0;
@@ -254,7 +259,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         setPoLineCount(0);
       });
     return () => { cancelled = true; };
-  }, [invoice?.id, invoice?.matched_po_id, lineIdKey]);
+  }, [invoice?.id, invoice?.matched_po_id, invoice?.extra_po_ids, lineIdKey]);
 
   // Which lines are selected for parking. Every line starts selected: a line the
   // PO does not carry is flagged (see blockedIds) rather than quietly left out.
@@ -1503,6 +1508,8 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         <POMatchSection
           invoiceId={invoice.id}
           poReference={invoice.po_reference}
+          matchedPoId={invoice.matched_po_id}
+          extraPoIds={invoice.extra_po_ids || []}
           onMatched={refetch}
           readOnly={!canEditInvoice}
         />
