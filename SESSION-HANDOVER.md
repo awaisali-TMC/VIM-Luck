@@ -7,11 +7,13 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 
 ## START HERE — state at the end of 2026-12-29
 
-**Git:** `dev-shahzaib` = `5b6d883` plus this note. `main` = `2c2c808` (27 Nov); everything of 29 Dec is on `dev-shahzaib`
+**Git:** `dev-shahzaib` = `7400b4a` plus this note. `main` = `2c2c808` (27 Nov); everything of 29 Dec is on `dev-shahzaib`
 only — merge to `main` only when the user asks (fast-forward: `git push origin HEAD:main`).
 
 **LAN box:** was blocked by IT on 29 Dec; **open again the same day** (ports 22, 5173, 8000 reachable from HO-PWC,
-172.16.108.23). Nothing has run on AUP since 27 Nov. A Basis email (read access for TMC_VIM) was drafted for the user.
+172.16.108.23). The user pulled and restarted it on 29 Dec. **First AUP result:** Entry in SAP on invoice 60 reads RBKP
+(parked, vendor 53001052, gross 300,857.52) but RSEG is refused (`SAIS 099 NOT_AUTHORIZED`); a Basis email for all
+missing read access was drafted for the user.
 
 **How the user works:** simple Roman Urdu; ask before every commit, then commit and push together as `ai.engineers1`
 with the Co-Authored-By line; `dev-shahzaib` only. Commands, test runner and "don'ts" are in the 2026-11-24 section below
@@ -27,14 +29,31 @@ with the Co-Authored-By line; `dev-shahzaib` only. Commands, test runner and "do
   (`SAP_SIMULATE_ENABLED=false`) until ABAP confirms the VALIDATE check also skips the event for CREATE1.
 - **Point 6** (`52c925f`): Entry in SAP card (RBKP/RSEG; BKPF/BSEG/WITH_ITEM once posted).
 - A preview no longer moves an NTN-mismatch invoice to Exception.
+- **Easier views, later on 29 Dec** (the user: screens must be easy and interactive for AP users):
+  - `d4b7bea` SAP GRN list = one table; a 103 shows what its 105s released (EKBE `LFBNR`/`LFGJA`, display only).
+    Matching engine says "LESS/MORE than PO" instead of "OVER".
+  - `a119d69` match result: one-word verdicts (Matches / Part of PO / Check …), a "Why this result" card per line in
+    plain sentences, "Technical details" as labelled numbers.
+  - `7400b4a` loading skeletons (`components/common/Skeleton.jsx`) on lists, dashboards, invoice/PO pages, SAP cards;
+    Inbox "Duplicate of #N" badge (same vendor + number, client side), status meaning on hover, "Posted in SAP" label;
+    a refused SAP table read says in words what to ask Basis.
+  - Screens 2 and 4 of the user's screenshots ("Only these are used in the 3-way match", "WHY THIS RESULT … media
+    invoice") come from no code we have (not in any branch, not on LAN); the user did not say where they were taken.
 
 **Built before (26–27 Nov), never run on AUP either:** MIR7/FV60 choice, Vendor NTN/CNIC, NTN mismatch blocks park,
 duplicate on vendor + number, Vendor Code, reference document category (Delivery Note / SES), Calculate Tax, UI text
 size; and from 24 Nov freight invoices, WHT choice, SAP Messages, GRN summary reading, combination auto-tick.
 
 **Client email 27 Nov, status:** 1 built (but Hamza's NTN is in no LFA1 field; FI must say where) · 2(a) built ·
-2(b) built · 3 WHT by nature/filer waits for the client's code list (decided 29 Dec: service = material group 999 or item category D, else goods; filer = both Income Tax and Sales Tax ATL) · 4 preview built, Check in SAP waits for ABAP ·
-5 scan in SAP not built (needs an ABAP RFC; proposal: GOS on the MIR7 document BUS2081 and/or the PO BUS2012) ·
+2(b) built · 3 WHT by nature/filer waits for the client's code list (there is none yet; without it the WHT card keeps
+working from the vendor BP. Decided 29 Dec: service = material group 999 or item category D, else goods; filer = both
+Income Tax and Sales Tax ATL) · 4 preview built; the user says ABAP's VALIDATE check **is already in place**, so
+`SAP_SIMULATE_ENABLED=true` and `SAP_WF_DRY_RUN_SAFE=true` may go in the LAN `.env` — test once and check
+`ZMIR7_WF_LOG` gets no new row (CREATE1 especially) · 5 scan in SAP: wanted on **both** MIR4 and ME23N; not built.
+Our RFC cannot call the GOS functions (`SO_DOCUMENT_INSERT_API1`, `BINARY_RELATION_CREATE_COMMIT` are not
+remote-enabled). Options: ArchiveLink with `ARCHIVOBJECT_CREATE_TABLE` + `ARCHIV_CONNECTION_INSERT` (check in SE37
+that they are remote-enabled on AUP; Basis sets up OAC0 repository, OAC2 document type, OAC3 links to BUS2081 and
+BUS2012), else an ABAP wrapper RFC ·
 6 built · 7 built · 8 built.
 
 **When the LAN box is open:** `git pull`, restart (`start-lan.sh`; new columns `extra_po_ids`, `sap_messages`,
@@ -45,17 +64,17 @@ size; and from 24 Nov freight invoices, WHT choice, SAP Messages, GRN summary re
 4. Duplicate: a copy of 151 (VIM and SAP checks); same GR + amount with another number.
 5. Freight card / freight invoice (KT 15%), GRN summary scan, Delivery Note / SES lookup (`sap_dd03l.py EKBE` first),
    Calculate Tax, MIR7/FV60 upload, CNIC vendor.
-6. Once ABAP confirms: `SAP_SIMULATE_ENABLED=true`, Check in SAP, verify no new workflow in `ZMIR7_WF_LOG`.
+6. `SAP_SIMULATE_ENABLED=true` (+ `SAP_WF_DRY_RUN_SAFE=true`), Check in SAP on an unparked invoice, verify no new
+   workflow in `ZMIR7_WF_LOG`; if one appears, set both back to false and tell ABAP.
 
 **Open questions (the user sends them):**
-- IT: unblock 192.168.15.10.
-- Basis: TMC_VIM read access to RBKP, RSEG, BKPF, BSEG, WITH_ITEM, EKKN, EKBZ, LFB1, T100, DFKKBPTAXNUM; RFC on
+- Basis: TMC_VIM read access to RSEG (refused on AUP), BKPF, BSEG, WITH_ITEM, EKKN, EKBZ, LFB1, T100, DFKKBPTAXNUM; RFC on
   `ZINI_VERIFY`; `ztmc_login` reachable from 192.168.15.10.
-- ABAP: VALIDATE check live and valid for CREATE1? RFC to attach the scan (GOS)? Does SAP apply the BP's WHT when
+- ABAP/Basis: are `ARCHIVOBJECT_CREATE_TABLE` / `ARCHIV_CONNECTION_INSERT` remote-enabled (scan on MIR4 + ME23N)? Does SAP apply the BP's WHT when
   nothing is sent? When are EKBE `P` rows cleared? Extra workflows of `5105660678` / invoice 46 cancelled?
 - FI: which XK03 field holds the NTN; `I2` or `2I` on `5105660691`; VI 4.5% vs FB 5.5% for goods; do rolled-back posts
   leave gaps in the RE number range?
-- Client: where the scan should be (MIR4 / ME23N / both); WHT codes by nature and filer status; may one GR be billed by
+- Client: WHT codes by nature (goods / service) and filer status; may one GR be billed by
   two invoices; samples (GRN summary PDF, freight invoice, a real two-PO invoice).
 
 ## 2026-12-29 (answer): simulation with CREATE1 + rollback is NOT safe
