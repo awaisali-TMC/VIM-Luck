@@ -1,9 +1,63 @@
-# Session handover — last updated 2026-11-26 (MIR7 / FV60 choice, see the 2026-11-26 section below START HERE)
+# Session handover — last updated 2026-12-29 (START HERE is right below)
 
 Handover from Claude Code sessions on this machine (`D:\VIM\VIM-Luck`). Read
 `CLAUDE.md` and `CONTEXT.md` first; this file records only what these sessions did and
 what is still open. (`HANDOFF.md` is the separate product feature-status doc.)
 Newest session first; §1–§5 below are from session 1 and are still accurate.
+
+## START HERE — state at the end of 2026-12-29
+
+**Git:** `dev-shahzaib` = `5b6d883` plus this note. `main` = `2c2c808` (27 Nov); everything of 29 Dec is on `dev-shahzaib`
+only — merge to `main` only when the user asks (fast-forward: `git push origin HEAD:main`).
+
+**LAN box blocked by IT.** The laptop (HO-PWC, "Lucky-Cement" Wi-Fi, 172.16.108.23) has no route to 192.168.15.10
+(ping and port 22 fail; FortiClient VPN and LAN cable not connected). Nothing has run on AUP since 27 Nov. An email to IT
+asking to open ports 22 / 5173 / 8000 was drafted for the user.
+
+**How the user works:** simple Roman Urdu; ask before every commit, then commit and push together as `ai.engineers1`
+with the Co-Authored-By line; `dev-shahzaib` only. Commands, test runner and "don'ts" are in the 2026-11-24 section below
+("New account or session").
+
+**Built on 29 Dec (all offline tests pass, build OK, never run on AUP or in a browser):**
+- Client email 27 Nov, **point 7 — one invoice, several POs** (`76459fc`): "+ Add another PO", GRs ticked across POs
+  split each line, one SAP document with a row per GR and its PO, goods only. Fake PO `4500009006`.
+- **Point 2(b)** (`52c925f`): same GR + same amount is a duplicate; at park VIM also checks SAP's own RBKP/RSEG (same
+  vendor + reference, same GR + gross); unreadable tables only warn.
+- **Point 4** (`52c925f`): Entry Preview card (vendor line, PO/GR lines with EKKN GL / cost center, tax, WHT estimate),
+  not SAP's simulation. **Check in SAP** (`5b6d883`): CREATE1 with `BKTXT = VALIDATE` + rollback; **off**
+  (`SAP_SIMULATE_ENABLED=false`) until ABAP confirms the VALIDATE check also skips the event for CREATE1.
+- **Point 6** (`52c925f`): Entry in SAP card (RBKP/RSEG; BKPF/BSEG/WITH_ITEM once posted).
+- A preview no longer moves an NTN-mismatch invoice to Exception.
+
+**Built before (26–27 Nov), never run on AUP either:** MIR7/FV60 choice, Vendor NTN/CNIC, NTN mismatch blocks park,
+duplicate on vendor + number, Vendor Code, reference document category (Delivery Note / SES), Calculate Tax, UI text
+size; and from 24 Nov freight invoices, WHT choice, SAP Messages, GRN summary reading, combination auto-tick.
+
+**Client email 27 Nov, status:** 1 built (but Hamza's NTN is in no LFA1 field; FI must say where) · 2(a) built ·
+2(b) built · 3 WHT by nature/filer waits for the client's code list · 4 preview built, Check in SAP waits for ABAP ·
+5 scan in SAP not built (needs an ABAP RFC; proposal: GOS on the MIR7 document BUS2081 and/or the PO BUS2012) ·
+6 built · 7 built · 8 built.
+
+**When the LAN box is open:** `git pull`, restart (`start-lan.sh`; new columns `extra_po_ids`, `sap_messages`,
+`sap_delivery`, `srn_list` are added at startup; delete an old `SAP_FAKE_DB_PATH` file if one is used). Then on AUP:
+1. MIR4 `5105660701/2027` (invoice 60): six lines, tax 2I 45,893.52, and the WHT tab.
+2. Entry Preview and Entry in SAP on invoice 60; note which tables `TMC_VIM` may not read.
+3. Two POs of HAMZA TRADING with GRs of the same material: one invoice, add the 2nd PO, tick GRs of both, park, MIR4.
+4. Duplicate: a copy of 151 (VIM and SAP checks); same GR + amount with another number.
+5. Freight card / freight invoice (KT 15%), GRN summary scan, Delivery Note / SES lookup (`sap_dd03l.py EKBE` first),
+   Calculate Tax, MIR7/FV60 upload, CNIC vendor.
+6. Once ABAP confirms: `SAP_SIMULATE_ENABLED=true`, Check in SAP, verify no new workflow in `ZMIR7_WF_LOG`.
+
+**Open questions (the user sends them):**
+- IT: unblock 192.168.15.10.
+- Basis: TMC_VIM read access to RBKP, RSEG, BKPF, BSEG, WITH_ITEM, EKKN, EKBZ, LFB1, T100, DFKKBPTAXNUM; RFC on
+  `ZINI_VERIFY`; `ztmc_login` reachable from 192.168.15.10.
+- ABAP: VALIDATE check live and valid for CREATE1? RFC to attach the scan (GOS)? Does SAP apply the BP's WHT when
+  nothing is sent? When are EKBE `P` rows cleared? Extra workflows of `5105660678` / invoice 46 cancelled?
+- FI: which XK03 field holds the NTN; `I2` or `2I` on `5105660691`; VI 4.5% vs FB 5.5% for goods; do rolled-back posts
+  leave gaps in the RE number range?
+- Client: where the scan should be (MIR4 / ME23N / both); WHT codes by nature and filer status; may one GR be billed by
+  two invoices; samples (GRN summary PDF, freight invoice, a real two-PO invoice).
 
 ## 2026-12-29 (answer): simulation with CREATE1 + rollback is NOT safe
 
@@ -47,7 +101,7 @@ column `invoices.extra_po_ids`, endpoints `POST/DELETE /api/po-matching/invoices
 **AUP test when the box is back:** two POs of HAMZA TRADING with GRs of the same material; one invoice, add the second PO,
 tick GRs of both, check "what goes on each PO", park, and see in MIR4 one document with a row per GR and its PO.
 
-## START HERE — state at the end of 2026-11-24, to pick up on 2026-11-25
+## (older) START HERE of 2026-11-24 — superseded by the START HERE at the top; kept for its details
 
 **Git:** `main` = `dev-shahzaib` = `6e32ca0` plus this note (the user asked for the merge at the end of 2026-11-24, fast-forward).
 LAN runs `ef28709` or `66098dc` (`66098dc` is frontend only). Everything built is on both branches.
