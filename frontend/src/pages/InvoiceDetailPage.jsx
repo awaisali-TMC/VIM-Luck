@@ -175,6 +175,62 @@ function taxIdKind(fbrInfo, raw) {
   return String(raw || "").replace(/\D/g, "").length === 13 ? "CNIC" : "NTN";
 }
 
+// The invoice page in four tabs, so a user sees one part at a time.
+const TABS = [
+  { key: "invoice", label: "Invoice" },
+  { key: "po", label: "PO & GRN" },
+  { key: "sap", label: "SAP" },
+  { key: "history", label: "History" },
+];
+// Flex "order" per card inside its tab (Tailwind needs literal class names).
+const ORDER = ["order-1", "order-2", "order-3", "order-4", "order-5", "order-6", "order-7", "order-8"];
+
+/**
+ * The one thing to do next on this invoice, in words: {tone, title, text, tab}.
+ * tone: done / bad / todo / wait. tab: where it is done (or null).
+ */
+function nextStep({ invoice, dupInfo, isFV60, canEdit, approvalStep }) {
+  const dup = dupInfo?.is_duplicate ? (dupInfo.duplicate_matches || []) : [];
+  if (invoice.sap_doc_status === "posted" || invoice.status === "posted")
+    return { tone: "done", title: "Done — posted in SAP", text: invoice.sap_document_number ? `SAP document ${invoice.sap_document_number}${invoice.sap_fiscal_year ? `/${invoice.sap_fiscal_year}` : ""}.` : "Nothing more to do.", tab: "sap" };
+  if (dup.length && !invoice.sap_document_number)
+    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: "An earlier invoice has the same vendor and invoice number. Delete this copy — or, if the earlier one is wrong, mark it as Exception.", tab: null };
+  if (invoice.status === "parked") {
+    const wf = invoice.sap_wf_status;
+    if (wf === "REJ") return { tone: "bad", title: "SAP approver rejected it", text: "Correct the invoice (see SAP Messages for the reason), then press Resubmit to SAP.", tab: "sap" };
+    if (wf === "APP") return { tone: "wait", title: "Approved in SAP", text: "SAP is posting it. Press Refresh from SAP to see the posted document.", tab: "sap" };
+    return { tone: "wait", title: "In SAP approval", text: "Nothing to do here — approvers are working on it in SAP. VIM updates the status by itself.", tab: "sap" };
+  }
+  if (invoice.status === "exception")
+    return { tone: "bad", title: "Needs attention", text: (invoice.warnings || [])[0] || "Read the warnings on this page, correct the invoice, then validate it again.", tab: "invoice" };
+  if (invoice.vendor_ntn_check?.status === "mismatch")
+    return { tone: "bad", title: "Vendor NTN does not match SAP", text: "Correct the NTN on the invoice, or check it is matched to the right PO. It cannot be parked until they match.", tab: "invoice" };
+  if (isFV60)
+    return { tone: "wait", title: "FV60 — recorded only", text: "Invoices without a PO cannot be parked to SAP from VIM yet.", tab: null };
+  if (invoice.status === "pending_approval")
+    return { tone: "wait", title: "Waiting for approval", text: approvalStep ? `Pending at: ${approvalStep}.` : "Approvers have been notified.", tab: "history" };
+  if (!canEdit) return null;
+  if (!invoice.matched_po_id)
+    return { tone: "todo", title: "Match a purchase order", text: "Open PO & GRN, search the PO and press Run Match.", tab: "po" };
+  if (["draft", "pending_processing"].includes(invoice.status))
+    return { tone: "todo", title: "Check the invoice, then press Validate", text: "Look over the fields and lines; fix anything the AI read wrong.", tab: "invoice" };
+  if (invoice.status === "validated")
+    return { tone: "todo", title: "Check the SAP fields, then press Submit & Park to SAP", text: "Tax code, goods receipts and withholding tax are on the SAP and PO & GRN tabs.", tab: "sap" };
+  if (invoice.status === "approved")
+    return { tone: "todo", title: "Approved — press Park to SAP", text: "The invoice is ready to be parked in SAP.", tab: "sap" };
+  if (invoice.status === "rejected")
+    return { tone: "todo", title: "Rejected in VIM", text: "Read the reason under History, correct the invoice and send it again.", tab: "history" };
+  return null;
+}
+
+const STEP_STYLE = {
+  done: "bg-success-bg border-success-base text-success-dark",
+  bad: "bg-danger-bg border-danger-base text-danger-dark",
+  todo: "bg-brand-50 border-brand-200 text-brand-800",
+  wait: "bg-neutral-0 border-neutral-200 text-neutral-700",
+};
+const STEP_ICON = { done: "\u2713", bad: "!", todo: "\u2192", wait: "\u23F3" };
+
 export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   const roleLabel = useRoleLabel();
   const {
@@ -382,6 +438,20 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
   // Fetch pending approval info (with all steps)
   const [pendingApproval, setPendingApproval] = useState(null);
+  // Which tab shows; #comments deep links open History.
+  const [tab, setTabState] = useState(() => {
+    const h = window.location.hash.slice(1);
+    if (h === "comments") return "history";
+    return TABS.some((t) => t.key === h) ? h : "invoice";
+  });
+  const tabBarRef = useRef(null);
+  const setTab = (key, scrollRef = null) => {
+    setTabState(key);
+    try { window.history.replaceState(window.history.state, "", `#${key}`); } catch { /* ignore */ }
+    // The card is shown on the next render; scroll once it is there.
+    setTimeout(() => (scrollRef || tabBarRef).current?.scrollIntoView({ behavior: "smooth", block: scrollRef ? "center" : "start" }), 50);
+  };
+  const [dupInfo, setDupInfo] = useState(null);
   const [approvalSteps, setApprovalSteps] = useState([]);
   useEffect(() => {
     if (!invoice) {
@@ -430,13 +500,13 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   const handleSubmitForApproval = async () => {
     if (blockedMessage) {
       // Applies to every role (only parkers run the SAP dry run below).
-      lineItemsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTab("invoice", lineItemsRef);
       return;
     }
     if (!sapParkingComplete) {
       // Surface inline errors on the SAP Parking card and scroll to it.
       setShowSapErrors(true);
-      sapCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTab("sap", sapCardRef);
       return;
     }
     setSapValidationError(null);
@@ -846,10 +916,18 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         ["draft", "pending_processing", "validated", "rejected", "exception"].includes(invoice.status))
     );
 
+  // A card's wrapper: shown in its tab (at its place there), hidden in the others.
+  // Hidden, not unmounted, so cards keep what the user typed or ticked.
+  const sec = (key, n) => (key === tab ? `flex flex-col gap-5 empty:hidden ${ORDER[n - 1]}` : "hidden");
+  const tabAlert = {
+    po: !isFV60 && !invoice.matched_po_id,
+    sap: invoice.sap_messages?.[0]?.ok === false || invoice.sap_wf_status === "REJ",
+  };
+
   return (
     <div className="flex flex-col gap-5">
-      {/* ── Page Header ── */}
-      <div className="flex items-center justify-between">
+      {/* ── Page Header — sticky, so the action buttons stay in reach while scrolling ── */}
+      <div className="sticky top-14 z-30 -mx-6 -mt-6 px-6 py-3 bg-neutral-50/95 backdrop-blur border-b border-neutral-100 flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={onBack}>
             &larr; Back
@@ -961,7 +1039,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
               Disabled (with a reason) until a PO is matched, so it stays visible
               rather than silently disappearing. */}
           {!editing && canEditInvoice && sapEligible && canParkToSAP && !isFV60 && (
-            <span title={!canPostToSAP ? "Match this invoice to a purchase order first (PO Match section below) to enable parking." : undefined}>
+            <span title={!canPostToSAP ? "Match this invoice to a purchase order first (PO & GRN tab) to enable parking." : undefined}>
               <Button
                 variant="success"
                 size="sm"
@@ -1075,16 +1153,43 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       )}
 
+      {/* ── Next step: the one thing to do now, in words ── */}
+      {(() => {
+        const step = nextStep({ invoice, dupInfo, isFV60, canEdit: canEditInvoice && !isSupplierViewer,
+          approvalStep: pendingApproval?.stepName });
+        if (!step) return null;
+        return (
+          <div className={`border rounded-md px-4 py-3 flex items-center gap-3 ${STEP_STYLE[step.tone]}`}>
+            <span className="w-7 h-7 rounded-full bg-current/10 flex items-center justify-center font-bold text-sm flex-shrink-0">{STEP_ICON[step.tone]}</span>
+            <div className="flex-1 min-w-0">
+              <div className="text-2xs uppercase tracking-wider opacity-70 font-semibold">Next step</div>
+              <div className="text-sm font-semibold">{step.title}</div>
+              <div className="text-xs opacity-90">{step.text}</div>
+            </div>
+            {step.tab && step.tab !== tab && (
+              <Button size="sm" variant="secondary" onClick={() => setTab(step.tab)}>
+                Open {TABS.find((t) => t.key === step.tab)?.label} &rarr;
+              </Button>
+            )}
+          </div>
+        );
+      })()}
+
       {/* ── SAP's own messages (park, resubmit, unpark, workflow) ── */}
-      <SAPMessagesCard runs={invoice.sap_messages} />
+      <div className={sec("sap", 4)}>
+        <SAPMessagesCard runs={invoice.sap_messages} />
+      </div>
 
       {/* ── Client 2026-11-27, point 6: what SAP recorded (vendor ledger impact) ── */}
-      {!editing && invoice.sap_document_number && !isSupplierViewer && <SAPEntryCard invoice={invoice} />}
+      <div className={sec("sap", 5)}>
+        {!editing && invoice.sap_document_number && !isSupplierViewer && <SAPEntryCard invoice={invoice} />}
+      </div>
 
       {/* ── Duplicate Warning ── */}
       <DuplicateWarningCard
         invoiceId={invoice.id}
         refreshKey={`${invoice.matched_po_id}|${invoice.invoice_number}|${invoice.supplier_ntn}|${invoice.po_reference}`}
+        onResult={setDupInfo}
       />
 
       {/* ── Vendor NTN vs the SAP PO's vendor (client request): an error, never blocking ── */}
@@ -1195,6 +1300,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       )}
 
+      <div className={sec("invoice", 1)}>
       {/* Invoice Classification — editors only (it triggers a re-classify action) */}
       {!editing && canEditInvoice && (
         <InvoiceClassificationCard
@@ -1203,6 +1309,8 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
           onClassified={() => refetch()}
         />
       )}
+
+      </div>
 
       {/* ── KPI Summary Row ── */}
       <div className="grid grid-cols-4 gap-4">
@@ -1248,6 +1356,28 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         />
       </div>
 
+      {/* ── Tabs ── */}
+      <div ref={tabBarRef} role="tablist" className="flex gap-1 border-b border-neutral-200 scroll-mt-32">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`relative px-4 py-2.5 text-xs font-semibold bg-transparent border-none cursor-pointer border-b-2 -mb-px transition-colors ${
+              tab === t.key ? "text-brand-700 border-b-brand-600" : "text-neutral-500 hover:text-neutral-800"
+            }`}
+            style={{ borderBottom: `2px solid ${tab === t.key ? "var(--color-brand-600, #4f46e5)" : "transparent"}` }}
+          >
+            {t.label}
+            {tabAlert[t.key] && tab !== t.key && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-danger-base" title="Something here needs attention" />
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className={sec("invoice", 2)}>
       {/* ── Vendor Verification: FBR tax-payer status + SAP ERP registration ── */}
       <Card title="Vendor Verification" subtitle={invoice.supplier_name || "Supplier compliance checks"}>
         <div className="flex flex-wrap items-start gap-8">
@@ -1382,6 +1512,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       </Card>
 
+      </div>
+
+      <div className={sec("invoice", 3)}>
       {/* ── Two-Column: Fields + Line Items ── */}
       {/* The Fields card drives the row height. The Line Items card is absolutely
           positioned so its (possibly long) list never stretches the row; it fills
@@ -1428,6 +1561,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       </div>
 
+      </div>
+
+      <div className={sec("invoice", 4)}>
       {/* Sales Tax — extracted figures only; SAP tax code lives in SAP Parking */}
       <SalesTaxCard
         alwaysShow
@@ -1440,22 +1576,34 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         lineItems={invoice.line_items || []}
       />
 
+      </div>
+
+      <div className={sec("sap", 2)}>
       {/* Withholding tax (observation G): vendor BP WHT, changeable per invoice */}
       {!editing && !isFV60 && invoice.matched_po_id && (
         <WithholdingTaxCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch} />
       )}
 
+      </div>
+
+      <div className={sec("po", 2)}>
       {/* GR-wise parking (observation F): pick the goods receipts to park against */}
       {!editing && !isFV60 && invoice.matched_po_id && activeLayout !== "delivery" && (
         <GoodsReceiptsCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch} />
       )}
 
+      </div>
+
+      <div className={sec("po", 3)}>
       {/* Planned delivery costs (freight): only when "Items to Park" includes them */}
       {!editing && !isFV60 && invoice.matched_po_id
         && ["delivery", "both"].includes(activeLayout) && (
         <DeliveryCostsCard invoice={invoice} layout={activeLayout} taxCodes={taxCodes} editable={sapFieldsEditable} onChanged={refetch} />
       )}
 
+      </div>
+
+      <div className={sec("sap", 1)}>
       {/* SAP Parking parameters — editable during review, locked at approval */}
       {!editing && !isFV60 && (
         <div ref={sapCardRef}>
@@ -1477,17 +1625,29 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       )}
 
+      </div>
+
+      <div className={sec("sap", 3)}>
       {/* Client 2026-11-27, point 4: the entry before parking (not once it is in SAP) */}
       {!editing && !isFV60 && invoice.matched_po_id && !invoice.sap_document_number && (
         <EntryPreviewCard invoice={invoice} lineItemIds={selectedLineIdArray()} onChecked={refetch} />
       )}
 
+      </div>
+
+      <div className={sec("invoice", 5)}>
       {/* Credit/Debit Note Info */}
       <CreditDebitNoteCard invoice={invoice} />
 
+      </div>
+
+      <div className={sec("invoice", 6)}>
       {/* Multi-Currency */}
       <MultiCurrencyCard invoice={invoice} />
 
+      </div>
+
+      <div className={sec("invoice", 7)}>
       {/* GL Account Coding — hidden for now
       {!editing && invoice.status !== "draft" && (
         <GLCodingCard
@@ -1506,6 +1666,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         />
       )}
 
+      </div>
+
+      <div className={sec("invoice", 8)}>
       {/* FBR verify error */}
       {verifyError && (
         <div className="bg-warning-bg border border-warning-base rounded-base px-4 py-2.5">
@@ -1513,6 +1676,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       )}
 
+      </div>
+
+      <div className={sec("po", 1)}>
       {/* PO Matching Section — reviewers see results read-only (no run/match).
           Not for FV60 (invoice without a PO). */}
       {!editing && !isFV60 && (
@@ -1526,6 +1692,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         />
       )}
 
+      </div>
+
+      <div className={sec("history", 1)}>
       {/* Approval Workflow Progress */}
       {!editing && (
         <ApprovalProgressCard
@@ -1538,6 +1707,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         />
       )}
 
+      </div>
+
+      <div className={sec("history", 2)}>
       {/* Comments & Notes */}
       {!editing && (
         <div ref={commentsRef} id="comments">
@@ -1545,15 +1717,23 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         </div>
       )}
 
+      </div>
+
+      <div className={sec("history", 3)}>
       {/* Supporting Documents */}
       {!editing && (
         <AttachmentsCard invoiceId={invoice.id} currentUser={currentUser} onSrnsRead={refetch} />
       )}
 
+      </div>
+
+      <div className={sec("history", 4)}>
       {/* Audit Trail */}
       {!editing && (
         <AuditTrailCard entityType="invoice" entityId={invoice.id} />
       )}
+
+      </div>
 
       {/* SAP Posting Confirmation Modal */}
       <Modal

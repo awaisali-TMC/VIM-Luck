@@ -200,21 +200,21 @@ async def why_not_suggested(db: AsyncSession, invoice: Invoice, po: PurchaseOrde
     why = []
     for item, qty in billed.items():
         grs = [g for g in (listed or open_grs) if g["po_item"] == item]
-        what = "the SRNs of the GRN summary" if listed else "the open receipts"
+        what = "the GRN summary's SRNs" if listed else "open receipts"
         if not grs:
-            why.append(f"PO item {item} has no open receipt{' on the GRN summary' if listed else ''}.")
+            why.append(f"Item {item}: no open receipt{' on the GRN summary' if listed else ''}.")
             continue
         others = sorted({taken[g["gr_key"]] for g in grs if g["gr_key"] in taken})
         docs = sorted({d for g in grs if g["parked"] > 0 for d in g["parked_docs"]
                        if _doc(d) != _doc(invoice.sap_document_number)})
         free = [g for g in grs if not _used(g, taken, invoice.sap_document_number)]
         total = round(sum(g["open_qty"] for g in free), 3)
-        used = [f"ticked on invoice {', '.join(others)}"] if others else []
-        used += [f"on parked SAP document {', '.join(docs)}"] if docs else []
-        note = f" ({len(grs) - len(free)} receipt(s) left out: {' and '.join(used)})" if used else ""
-        why.append(f"PO item {item}: {what} add up to {total:g}, the invoice bills {qty:g}, "
-                   f"and no single combination matches it{note}.")
-    return " ".join(why) or None
+        used = [f"invoice {', '.join(others)}"] if others else []
+        used += [f"SAP document {', '.join(docs)}"] if docs else []
+        note = f" ({len(grs) - len(free)} already used by {' and '.join(used)})" if used else ""
+        why.append(f"Item {item}: bills {qty:g}, {what} add up to {total:g} — no single combination matches{note}.")
+    # One line per PO item; the card shows them as a short list.
+    return "\n".join(why) or None
 
 
 async def suggest_grs(db: AsyncSession, invoice: Invoice, po: PurchaseOrder, open_grs: list[dict]) -> list[str]:

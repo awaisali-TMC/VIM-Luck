@@ -268,11 +268,16 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
             </div>
           )}
           {editable && data.why_not && selected.size === 0 && (
-            <div className="mt-2 text-2xs text-warning-dark">Not ticked automatically: {data.why_not}</div>
+            <div className="mt-2 text-2xs text-warning-dark bg-warning-bg border border-warning-base rounded-md px-3 py-2">
+              <div className="font-semibold">Please tick the receipts yourself — VIM could not pick them:</div>
+              <ul className="m-0 mt-0.5 pl-4">
+                {data.why_not.split("\n").map((l, i) => <li key={i}>{l}</li>)}
+              </ul>
+            </div>
           )}
           <div className="mt-2 text-2xs text-neutral-500">
             {selected.size === 0
-              ? "No GR ticked — parking uses the latest goods receipt for each PO item, and is refused if the invoice bills more than that receipt."
+              ? "Nothing ticked: parking uses the latest receipt of each PO item (refused if the invoice bills more)."
               : <>Selected: {Object.entries(selectedByItem).map(([item, q]) => `item ${item}: ${fmtNum(q)}`).join(" · ")}.
                   {" "}The ticked GRs must add up to the quantity the invoice bills for each item.</>}
             {isSuggested && <span className="ml-1">Ticked automatically: {data.srn_count > 0 ? "the SRNs of the attached GRN summary"

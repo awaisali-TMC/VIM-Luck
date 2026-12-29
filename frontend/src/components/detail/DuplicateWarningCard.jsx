@@ -5,7 +5,7 @@ import Badge from "../common/Badge";
 
 // refreshKey: re-check when the fields the duplicate key depends on change
 // (matched PO, invoice number, NTN).
-export default function DuplicateWarningCard({ invoiceId, refreshKey }) {
+export default function DuplicateWarningCard({ invoiceId, refreshKey, onResult }) {
   // The result is tagged with the inputs it was fetched for, so a stale
   // response is never shown for newer inputs.
   const fetchKey = `${invoiceId}|${refreshKey ?? ""}`;
@@ -20,6 +20,7 @@ export default function DuplicateWarningCard({ invoiceId, refreshKey }) {
       .then((res) => {
         if (cancelled) return;
         setResult({ key: fetchKey, data: res.data });
+        onResult?.(res.data);
         // A blocking duplicate opens with its details showing.
         setExpanded(!!res.data?.is_duplicate);
       })
@@ -27,7 +28,7 @@ export default function DuplicateWarningCard({ invoiceId, refreshKey }) {
         if (!cancelled) setResult({ key: fetchKey, data: null });
       });
     return () => { cancelled = true; };
-  }, [invoiceId, fetchKey]);
+  }, [invoiceId, fetchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const data = result.key === fetchKey ? result.data : null;
   if (!data || !data.has_duplicates) return null;
