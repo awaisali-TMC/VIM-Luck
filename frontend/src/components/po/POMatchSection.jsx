@@ -61,6 +61,44 @@ function lineFindings(lm, matchType) {
   return out;
 }
 
+/** One word for a line: Matches / Part of PO / Check / No PO line / Not billed. */
+function lineVerdict(lm, matchType) {
+  if (lm.po_line_item_id == null) return { label: "No PO line", cls: "bg-danger-bg text-danger-dark" };
+  if (lm.invoice_line_item_id == null) return { label: "Not billed", cls: "bg-neutral-100 text-neutral-600" };
+  if (lineFindings(lm, matchType).some((f) => f.tone === "bad")) return { label: "Check", cls: "bg-danger-bg text-danger-dark" };
+  if (lm.match_status === "full_match") return { label: "Matches", cls: "bg-success-bg text-success-dark" };
+  return { label: "Part of PO", cls: "bg-success-bg text-success-dark" };
+}
+
+/** The whole result in one word; null = keep the engine's badge and score. */
+function resultVerdict(result) {
+  const lines = (result.line_matches || []).filter((lm) => lm.invoice_line_item_id != null);
+  if (!lines.length || !["full_match", "partial_match"].includes(result.match_status)) return null;
+  const v = lines.map((lm) => lineVerdict(lm, result.match_type).label);
+  if (v.every((x) => x === "Matches")) return { label: "Matches", cls: "bg-success-bg text-success-dark" };
+  if (v.every((x) => x === "Matches" || x === "Part of PO")) return { label: "Part of PO", cls: "bg-success-bg text-success-dark" };
+  return null;
+}
+
+/** The engine's numbers, labelled, instead of its "Desc: … OVER" text. */
+function technicalRows(lm, matchType) {
+  const rows = [];
+  const m = /name~([\d.]+), match score ([\d.]+)/.exec(lm.reasoning || "");
+  if (m) rows.push(["Name similarity", `${Math.round(m[1] * 100)}% (whole line ${Math.round(m[2] * 100)}%)`]);
+  const pct = (p) => (p == null ? "" : ` · difference ${p > 0 ? "+" : ""}${Number(p).toFixed(1)}%`);
+  if (lm.invoice_line_qty != null && lm.po_line_qty != null)
+    rows.push(["Quantity", `invoice ${num(lm.invoice_line_qty)} · PO ${num(lm.po_line_qty)}${pct(lm.quantity_diff_pct)}`]);
+  if (lm.invoice_line_price != null && lm.po_line_price != null)
+    rows.push(["Unit price", `invoice ${num(lm.invoice_line_price)} · PO ${num(lm.po_line_price)}${pct(lm.price_diff_pct)}`]);
+  if (matchType === "3-way") {
+    if (lm.grn_received_qty != null) rows.push(["Received (GRN)", num(lm.grn_received_qty)]);
+    if (lm.ses_completed_qty != null) rows.push(["Entry sheet (SES)", num(lm.ses_completed_qty)]);
+    if (lm.grn_received_qty == null && lm.ses_completed_qty == null) rows.push(["Received in SAP", "nothing yet"]);
+  }
+  if (!rows.length && lm.reasoning) rows.push(["Note", lm.reasoning]);
+  return rows;
+}
+
 const TONE = { ok: "text-success-dark", info: "text-neutral-600", bad: "text-danger-dark" };
 const MARK = { ok: "\u2713", info: "\u2022", bad: "\u2717" };
 
@@ -75,6 +113,7 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
   const [error, setError] = useState(null);
   const [warning, setWarning] = useState(null);
   const [expandedResult, setExpandedResult] = useState(null);
+  const [techOpen, setTechOpen] = useState({});   // result id -> technical details shown
   const [grnQuery, setGrnQuery] = useState("");   // text in the GRN field (for enabling Run)
   const grnRef = useRef(null);                      // imperative handle on SAPGRNFetch
   const [refCategory, setRefCategory] = useState("po");
@@ -507,7 +546,11 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
               onClick={() => setExpandedResult(expandedResult === result.id ? null : result.id)}
             >
               <div className="flex items-center gap-3">
-                <Badge status={result.match_status} />
+                {resultVerdict(result) ? (
+                  <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${resultVerdict(result).cls}`}>{resultVerdict(result).label}</span>
+                ) : (
+                  <Badge status={result.match_status} />
+                )}
                 <span className="text-xs font-semibold text-neutral-800">
                   PO: {result.po_number || `#${result.po_id}`}
                 </span>
@@ -517,7 +560,7 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
                 <span className="text-2xs text-neutral-500">
                   {result.match_type} match
                 </span>
-                {result.overall_score != null && (
+                {result.overall_score != null && !resultVerdict(result) && (
                   <span className={`text-2xs font-bold px-2 py-0.5 rounded-full ${
                     result.overall_score >= 0.9 ? "bg-success-bg text-success-dark" :
                     result.overall_score >= 0.5 ? "bg-warning-bg text-warning-dark" :
@@ -561,18 +604,15 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
                       <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Status</th>
                       <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Invoice Line</th>
                       <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">PO Line</th>
-                      <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">What we found</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(result.line_matches || []).map((lm, idx) => (
                       <tr key={lm.id || idx} className={idx % 2 === 0 ? "bg-neutral-0" : "bg-neutral-25"}>
                         <td className="px-3 py-2 border-b border-neutral-50">
-                          {lineFindings(lm, result.match_type).every((f) => f.tone !== "bad") && lm.match_status === "partial_match" ? (
-                            <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-success-bg text-success-dark whitespace-nowrap">Part of PO</span>
-                          ) : (
-                            <Badge status={lm.match_status} size="xs" />
-                          )}
+                          <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${lineVerdict(lm, result.match_type).cls}`}>
+                            {lineVerdict(lm, result.match_type).label}
+                          </span>
                         </td>
                         <td className="px-3 py-2 border-b border-neutral-50">
                           <div className="text-neutral-800 truncate max-w-[180px]" title={lm.invoice_line_description}>
@@ -594,28 +634,54 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2 border-b border-neutral-50">
-                          {lineFindings(lm, result.match_type).map((f, k) => (
-                            <div key={k} className={`text-2xs ${TONE[f.tone]}`}>
-                              <span className="font-semibold mr-1">{MARK[f.tone]}</span>{f.text}
-                            </div>
-                          ))}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {/* Reasoning detail */}
-                {(result.line_matches || []).some((lm) => lm.reasoning) && (
-                  <details className="px-5 py-3 border-t border-neutral-100 bg-neutral-25">
-                    <summary className="text-2xs font-semibold text-neutral-500 uppercase mb-1 cursor-pointer">Technical details</summary>
-                    {(result.line_matches || []).filter((lm) => lm.reasoning).map((lm, idx) => (
-                      <div key={idx} className="text-2xs text-neutral-600 mb-1">
-                        <span className="font-medium">{lm.invoice_line_description || `Line ${idx + 1}`}:</span>{" "}
-                        {lm.reasoning}
-                      </div>
-                    ))}
-                  </details>
+                {/* Why this result: each line in plain sentences; the numbers behind it on request */}
+                {(result.line_matches || []).length > 0 && (
+                  <div className="px-5 py-3 border-t border-neutral-100 bg-neutral-25">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-2xs font-semibold text-neutral-500 uppercase tracking-wider">Why this result</span>
+                      <button
+                        onClick={() => setTechOpen((o) => ({ ...o, [result.id]: !o[result.id] }))}
+                        className="text-2xs text-neutral-500 hover:text-brand-600 bg-transparent border-none cursor-pointer"
+                      >
+                        {techOpen[result.id] ? "Hide technical details" : "Technical details"}
+                      </button>
+                    </div>
+                    {(result.line_matches || []).map((lm, idx) => {
+                      const v = lineVerdict(lm, result.match_type);
+                      return (
+                        <div key={lm.id || idx} className="bg-neutral-0 border border-neutral-100 rounded-md px-4 py-3 mb-2 last:mb-0">
+                          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                            <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full ${v.cls}`}>{v.label}</span>
+                            <span className="text-xs font-semibold text-neutral-800">
+                              {lm.invoice_line_description || (lm.invoice_line_item_id == null ? "PO line only" : `Line ${idx + 1}`)}
+                            </span>
+                            {lm.po_line_description && lm.invoice_line_item_id != null && (
+                              <span className="text-2xs text-neutral-500">{"\u2192"} PO line {"\u201C"}{lm.po_line_description}{"\u201D"}</span>
+                            )}
+                          </div>
+                          {lineFindings(lm, result.match_type).map((f, k) => (
+                            <div key={k} className={`text-xs ${TONE[f.tone]}`}>
+                              <span className="font-semibold mr-1.5">{MARK[f.tone]}</span>{f.text}
+                            </div>
+                          ))}
+                          {techOpen[result.id] && (
+                            <div className="mt-2 pt-2 border-t border-neutral-100 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-2xs">
+                              {technicalRows(lm, result.match_type).map(([k, val]) => (
+                                <div key={k} className="contents">
+                                  <span className="text-neutral-500">{k}</span>
+                                  <span className="text-neutral-700 font-mono">{val}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             )}
