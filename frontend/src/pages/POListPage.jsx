@@ -10,6 +10,7 @@ import FilterBar from "../components/common/FilterBar";
 import DataTable from "../components/common/DataTable";
 import Modal from "../components/common/Modal";
 import { tokens } from "../styles/tokens";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 export default function POListPage({ onViewPO, onCreatePO }) {
   const [purchaseOrders, setPurchaseOrders] = useState([]);
@@ -108,7 +109,7 @@ export default function POListPage({ onViewPO, onCreatePO }) {
   if (loading) {
     return (
       <Card>
-        <div className="text-center py-8 text-xs text-neutral-500">Loading purchase orders...</div>
+        <SkeletonTable />
       </Card>
     );
   }

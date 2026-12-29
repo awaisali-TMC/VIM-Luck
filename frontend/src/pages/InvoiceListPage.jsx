@@ -14,6 +14,7 @@ import ConfidenceMeter from "../components/common/ConfidenceMeter";
 import Modal from "../components/common/Modal";
 import { tokens } from "../styles/tokens";
 import { openInvoiceDocument } from "../utils/invoiceDocument";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 const DOC_LINK =
   "text-brand-600 hover:text-brand-800 hover:underline bg-transparent border-none p-0 cursor-pointer disabled:opacity-50 disabled:cursor-wait";
@@ -31,6 +32,43 @@ const STATUS_LABELS = {
   exception: "Exception",
 };
 const STATUS_ORDER = Object.keys(STATUS_LABELS);
+
+// What each status means, shown on hover in the Status column.
+const STATUS_HELP = {
+  draft: "Saved, not sent for processing yet",
+  pending_processing: "Uploaded — match it with a PO and validate it",
+  validated: "Checked — ready to send for approval or park in SAP",
+  pending_approval: "Waiting for approvers in VIM",
+  approved: "Approved in VIM — ready to park in SAP",
+  parked: "Parked in SAP — SAP approval and posting still to come",
+  posted: "Posted in SAP — finished",
+  rejected: "Rejected — correct it and send it again",
+  exception: "Needs attention — open it to see why",
+};
+
+// Possible duplicates (Lucky's rule: same vendor + same invoice number): for
+// each invoice, the earliest other live invoice with the same reference and
+// vendor. The server blocks the real duplicate when it is validated or parked;
+// this only makes it visible in the list.
+const normRef = (v) => (v || "").toString().replace(/\s+/g, "").toUpperCase();
+const vendorKey = (inv) => {
+  const ntn = (inv.supplier_ntn || "").replace(/\D/g, "");
+  if (ntn.length >= 7) return `ntn:${ntn.length === 13 ? ntn : ntn.slice(0, 7)}`;
+  return `name:${(inv.supplier_name || "").replace(/[^a-z0-9]/gi, "").toUpperCase()}`;
+};
+function findDuplicates(invoices) {
+  const first = new Map();   // key -> earliest invoice
+  const out = {};
+  [...invoices]
+    .filter((inv) => inv.status !== "exception" && normRef(inv.invoice_number) && vendorKey(inv).length > 5)
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || a.id - b.id)
+    .forEach((inv) => {
+      const key = `${normRef(inv.invoice_number)}|${vendorKey(inv)}`;
+      if (first.has(key)) out[inv.id] = first.get(key);
+      else first.set(key, inv);
+    });
+  return out;
+}
 
 // In SAP (parked / posted): only an admin may remove these, and from VIM only.
 const inSap = (inv) => !!inv.sap_doc_status || ["parked", "posted"].includes(inv.status);
@@ -200,7 +238,7 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
   if (loading) {
     return (
       <Card>
-        <div className="text-center py-8 text-xs text-neutral-500">Loading invoices...</div>
+        <SkeletonTable />
       </Card>
     );
   }
@@ -220,6 +258,7 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
     );
   }
 
+  const duplicates = findDuplicates(invoices);
   const pageIds = paginated.map((r) => r.id);
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   const selectedRows = invoices.filter((inv) => selected.has(inv.id));
@@ -306,6 +345,16 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
             {v || <span className="text-neutral-400 italic font-normal">—</span>}
           </span>
           <SapTransactionBadge value={row.sap_transaction} />
+          {duplicates[row.id] && (
+            <button
+              type="button"
+              className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-danger-bg text-danger-dark border border-danger-base whitespace-nowrap cursor-pointer hover:underline"
+              title={`Same vendor and invoice number as #${duplicates[row.id].id} (${STATUS_LABELS[duplicates[row.id].status] || duplicates[row.id].status}). Click to open #${duplicates[row.id].id}.`}
+              onClick={(e) => { e.stopPropagation(); onViewInvoice?.(duplicates[row.id].id); }}
+            >
+              Duplicate of #{duplicates[row.id].id}
+            </button>
+          )}
         </span>
       ),
     },
@@ -331,8 +380,8 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
         };
         const s = sourceMap[v] || sourceMap.upload;
         return (
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold ${s.bg} ${s.border} ${s.text} border`}>
-            {s.icon} {s.label}
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold whitespace-nowrap ${s.bg} ${s.border} ${s.text} border`}>
+            <span aria-hidden="true">{s.icon}</span>{s.label}
           </span>
         );
       },
@@ -344,7 +393,7 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
     {
       key: "status", label: "Status",
       render: (v, row) => (
-        <div>
+        <div title={STATUS_HELP[v] || undefined} className="cursor-help">
           <Badge status={v} />
           {v === "pending_approval" && approvalInfo[row.id] && (
             <div className="text-2xs text-neutral-500 mt-0.5 leading-tight">

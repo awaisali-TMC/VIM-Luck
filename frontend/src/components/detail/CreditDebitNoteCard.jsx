@@ -3,6 +3,7 @@ import Card from "../common/Card";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 import api from "../../services/api";
+import { SkeletonLines } from "../common/Skeleton";
 
 function formatCurrency(amount, currency = "PKR") {
   if (amount == null) return "---";
@@ -84,7 +85,7 @@ export default function CreditDebitNoteCard({ invoice, onRefresh }) {
 
       {/* Linked invoice preview */}
       {loading && (
-        <div className="text-2xs text-neutral-400 mt-2">Loading linked invoice...</div>
+        <SkeletonLines />
       )}
       {linkedInvoice && (
         <div className="bg-white border border-neutral-100 rounded-base p-3 mt-3">

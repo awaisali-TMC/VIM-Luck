@@ -7,6 +7,7 @@ import {
   createRole, updateRole, deleteRole,
 } from "../services/permissionService";
 import { loadRoleLabels } from "../config/roleLabels";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 /** Simple on/off switch. */
 function Toggle({ on, onChange, disabled = false }) {
@@ -167,7 +168,7 @@ export default function AdminPermissionsPage() {
   if (loading) {
     return (
       <Card>
-        <Spinner text="Loading roles & permissions..." />
+        <SkeletonTable rows={8} cols={6} />
       </Card>
     );
   }

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import api from "../../services/api";
+import { SkeletonLines } from "../common/Skeleton";
 
 function fmtNum(n) {
   if (n == null) return "—";
@@ -81,9 +82,7 @@ function ProductPickerModal({ open, onClose, onSelect, currentCode }) {
         {/* Product List */}
         <div className="flex-1 overflow-y-auto">
           {loading ? (
-            <div className="px-5 py-8 text-center text-2xs text-neutral-400">
-              Loading products...
-            </div>
+            <SkeletonLines />
           ) : filtered.length === 0 ? (
             <div className="px-5 py-8 text-center text-2xs text-neutral-400">
               No products match your search

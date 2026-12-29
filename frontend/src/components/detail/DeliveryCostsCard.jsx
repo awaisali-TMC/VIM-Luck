@@ -3,6 +3,7 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import { getDeliveryCosts } from "../../services/sapService";
 import { setDeliveryCosts } from "../../services/invoiceService";
+import { SkeletonTable } from "../common/Skeleton";
 
 // Lucky's code for freight (SRB 15%, claimable; confirmed 2026-11-24); changeable per condition.
 const DEFAULT_TAX_CODE = "KT";
@@ -107,6 +108,7 @@ export default function DeliveryCostsCard({ invoice, layout, taxCodes = [], edit
         <div className="mb-2 bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{data.party_problem}</div>
       )}
       {data?.message && <div className="text-2xs text-neutral-500">{data.message}</div>}
+      {loading && !data && <SkeletonTable rows={3} cols={4} />}
       {!loading && data && !data.message && costs.length === 0 && (
         <div className="text-2xs text-neutral-500">SAP has no open planned delivery cost for this PO.</div>
       )}

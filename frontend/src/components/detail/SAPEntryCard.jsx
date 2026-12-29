@@ -2,6 +2,7 @@ import { useState } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import { getSAPEntry } from "../../services/sapService";
+import { SkeletonLines } from "../common/Skeleton";
 
 /**
  * Client 2026-11-27, point 6: once the invoice is parked or posted, read back from
@@ -35,7 +36,8 @@ export default function SAPEntryCard({ invoice }) {
       action={<Button size="xs" variant="secondary" onClick={read} disabled={busy}>{busy ? "Reading…" : entry ? "Refresh" : "Read from SAP"}</Button>}
     >
       {error && <div className="bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
-      {!entry && !error && <div className="text-2xs text-neutral-500">Click "Read from SAP" to see what SAP recorded.</div>}
+      {busy && !entry && <SkeletonLines lines={4} />}
+      {!entry && !error && !busy && <div className="text-2xs text-neutral-500">Click "Read from SAP" to see what SAP recorded.</div>}
       {entry && (
         <div className="flex flex-col gap-3 text-xs">
           {h && (

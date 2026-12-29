@@ -4,6 +4,7 @@ import Card from "../common/Card";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 import { useRoleLabel } from "../../config/roleLabels";
+import { SkeletonLines } from "../common/Skeleton";
 
 function timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -77,7 +78,7 @@ export default function ApprovalProgressCard({ invoiceId, invoiceStatus, current
     return (
       <Card>
         <h3 className="text-sm font-semibold text-neutral-900 mb-3">Approval Workflow</h3>
-        <div className="text-center py-4 text-2xs text-neutral-400">Loading...</div>
+        <SkeletonLines />
       </Card>
     );
   }

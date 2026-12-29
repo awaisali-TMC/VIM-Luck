@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import Card from "../components/common/Card";
 import Badge from "../components/common/Badge";
 import api from "../services/api";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 function timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -128,7 +129,7 @@ export default function SupplierNotificationsPage({ user, onViewInvoice }) {
       <Card>
         <h3 className="text-xs font-bold text-neutral-800 mb-3">Invoice Status Tracker</h3>
         {loading ? (
-          <div className="text-center py-8 text-2xs text-neutral-400">Loading...</div>
+          <SkeletonTable />
         ) : events.length === 0 ? (
           <div className="text-center py-8 text-2xs text-neutral-400">No invoices yet</div>
         ) : (

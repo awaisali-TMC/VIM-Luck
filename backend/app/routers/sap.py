@@ -1984,9 +1984,9 @@ async def post_invoice_to_sap_endpoint(
     except Exception as exc:
         logger.warning("Duplicate check in SAP not possible for invoice %s: %s", invoice.id, exc)
         sap_dups = []
-        sap_messages.record(invoice, "duplicate", [{"TYPE": "W", "MESSAGE": (
-            "VIM could not check SAP for an existing document of this invoice (RBKP/RSEG not readable): "
-            + " ".join(f"{type(exc).__name__}: {exc}".split())[:200])}])
+        from app.services.sap_entry import read_problem
+        sap_messages.record(invoice, "duplicate", [{"TYPE": "W", "MESSAGE": read_problem(
+            "The duplicate check in SAP (existing documents of this invoice)", "RBKP / RSEG", exc)}])
         await db.commit()
     if sap_dups:
         msg = sap_block_message(sap_dups)

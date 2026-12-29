@@ -5,6 +5,7 @@ import Badge from "../components/common/Badge";
 import api from "../services/api";
 import { getInvoices } from "../services/invoiceService";
 import { tokens } from "../styles/tokens";
+import { SkeletonDashboard } from "../components/common/Skeleton";
 
 // Pipeline stages in processing order (exception shown separately)
 const PIPELINE = [
@@ -69,7 +70,7 @@ export default function APVisibilityPage({ onViewInvoice }) {
   }, []);
 
   if (loading) {
-    return <div className="text-center py-12 text-sm text-neutral-400">Loading AP pipeline…</div>;
+    return <SkeletonDashboard />;
   }
 
   const statusCounts = {};

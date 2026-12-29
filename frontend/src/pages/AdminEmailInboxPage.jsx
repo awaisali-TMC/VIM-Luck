@@ -9,6 +9,7 @@ import {
 import KpiCard from "../components/common/KpiCard";
 import Modal from "../components/common/Modal";
 import Button from "../components/common/Button";
+import { SkeletonLines, SkeletonTable } from "../components/common/Skeleton";
 
 /* ── Status badge ──────────────────────────────────────────────────────────── */
 const EMAIL_STATUS_MAP = {
@@ -112,9 +113,7 @@ function ViewEmailModal({ emailId, onClose, onProcessAttachment }) {
       width={640}
     >
       {loading && (
-        <div className="flex items-center justify-center py-12 text-neutral-400 text-sm">
-          Loading email…
-        </div>
+        <SkeletonLines lines={6} />
       )}
 
       {!loading && error && (
@@ -422,9 +421,7 @@ export default function AdminEmailInboxPage({ onEmailExtractionComplete }) {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-neutral-400 text-xs">
-                    Loading emails…
-                  </td>
+                  <td colSpan={6} className="px-5 py-2"><SkeletonTable rows={5} cols={6} /></td>
                 </tr>
               )}
 

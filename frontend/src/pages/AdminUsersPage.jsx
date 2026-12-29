@@ -6,6 +6,7 @@ import Button from "../components/common/Button";
 import Badge from "../components/common/Badge";
 import KpiCard from "../components/common/KpiCard";
 import Modal from "../components/common/Modal";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 // Fallback until the dynamic role list loads (RBAC v2 — roles live in the DB
 // and are managed on the Roles & Permissions page).
@@ -187,7 +188,7 @@ export default function AdminUsersPage() {
         )}
 
         {loading ? (
-          <div className="text-center py-8 text-xs text-neutral-500">Loading...</div>
+          <SkeletonTable />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">

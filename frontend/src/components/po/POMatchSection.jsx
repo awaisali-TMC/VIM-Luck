@@ -27,6 +27,7 @@ import SAPGRNFetch from "./SAPGRNFetch";
 import Card from "../common/Card";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
+import { SkeletonLines } from "../common/Skeleton";
 
 const num = (n) => (n == null ? "" : Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }));
 
@@ -532,7 +533,7 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
       {/* Match Results */}
       {loadingResults ? (
         <Card>
-          <div className="text-center py-4 text-xs text-neutral-500">Loading match results...</div>
+          <SkeletonLines />
         </Card>
       ) : matchResults.length > 0 ? (
         matchResults.map((result) => (

@@ -10,6 +10,7 @@ import ChartTooltip from "../components/common/ChartTooltip";
 import api from "../services/api";
 import { tokens } from "../styles/tokens";
 import { CHART_AXIS_STYLE, CHART_GRID_STYLE } from "../utils/chartConfig";
+import { SkeletonDashboard } from "../components/common/Skeleton";
 
 const FBR_STATUS_LABELS = {
   verified_active: "Verified — Active",
@@ -53,7 +54,7 @@ export default function TaxManagerDashboard({ onViewInvoice }) {
   }, []);
 
   if (loading) {
-    return <div className="text-center py-12 text-sm text-neutral-400">Loading tax dashboard…</div>;
+    return <SkeletonDashboard />;
   }
 
   const fbrData = Object.entries(fbr?.fbr_verification || {}).map(([status, count]) => ({

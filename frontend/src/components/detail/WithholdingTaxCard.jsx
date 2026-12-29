@@ -3,6 +3,7 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import { getInvoiceWHT } from "../../services/sapService";
 import { setInvoiceWHT } from "../../services/invoiceService";
+import { SkeletonTable } from "../common/Skeleton";
 
 /**
  * Lucky Cement (observation G) — withholding tax.
@@ -84,6 +85,7 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
     >
       {error && <div className="mb-3 bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
       {data?.message && <div className="text-2xs text-neutral-500">{data.message}</div>}
+      {loading && !data && <SkeletonTable rows={3} cols={4} />}
       {!loading && data && !data.message && rows.length === 0 && (
         <div className="text-2xs text-neutral-500">The vendor is not subject to any withholding tax type in SAP.</div>
       )}

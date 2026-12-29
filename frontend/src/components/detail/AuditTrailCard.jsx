@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { getEntityAuditLogs } from "../../services/workflowService";
 import Card from "../common/Card";
 import Badge from "../common/Badge";
+import { SkeletonLines } from "../common/Skeleton";
 
 const ACTION_ICONS = {
   created: "📄",
@@ -55,7 +56,7 @@ export default function AuditTrailCard({ entityType, entityId }) {
     return (
       <Card>
         <h3 className="text-sm font-semibold text-neutral-900 mb-3">Audit Trail</h3>
-        <div className="text-center py-4 text-2xs text-neutral-400">Loading...</div>
+        <SkeletonLines />
       </Card>
     );
   }

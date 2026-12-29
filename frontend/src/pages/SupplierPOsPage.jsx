@@ -5,6 +5,7 @@ import Card from "../components/common/Card";
 import Badge from "../components/common/Badge";
 import Button from "../components/common/Button";
 import Modal from "../components/common/Modal";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 function fmtCurrency(amount, currency = "PKR") {
   if (amount == null) return "---";
@@ -354,7 +355,7 @@ export default function SupplierPOsPage({ onInvoiceCreated }) {
         </div>
 
         {loading ? (
-          <div className="text-center py-12 text-xs text-neutral-400">Loading purchase orders...</div>
+          <SkeletonTable />
         ) : pos.length === 0 ? (
           <div className="text-center py-12">
             <div className="text-[40px] mb-3">📋</div>

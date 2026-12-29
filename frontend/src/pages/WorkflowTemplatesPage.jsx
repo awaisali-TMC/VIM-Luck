@@ -7,6 +7,7 @@ import Card from "../components/common/Card";
 import Button from "../components/common/Button";
 import Badge from "../components/common/Badge";
 import Modal from "../components/common/Modal";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 const INVOICE_TYPES = [
   { value: "all", label: "All Types" },
@@ -221,7 +222,7 @@ export default function WorkflowTemplatesPage() {
       )}
 
       {loading ? (
-        <Card><div className="text-center py-8 text-xs text-neutral-500">Loading...</div></Card>
+        <Card><SkeletonTable /></Card>
       ) : templates.length === 0 ? (
         <Card><div className="text-center py-8 text-xs text-neutral-400">No workflow templates configured</div></Card>
       ) : (

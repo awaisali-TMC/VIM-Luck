@@ -11,6 +11,7 @@ import ChartTooltip from "../components/common/ChartTooltip";
 import api from "../services/api";
 import { tokens } from "../styles/tokens";
 import { CHART_AXIS_STYLE, CHART_GRID_STYLE } from "../utils/chartConfig";
+import { SkeletonDashboard } from "../components/common/Skeleton";
 
 const STATUS_COLORS = {
   draft: "#94A3B8",
@@ -75,7 +76,7 @@ export default function AuditorDashboard({ onViewInvoice }) {
   }, []);
 
   if (loading) {
-    return <div className="text-center py-12 text-sm text-neutral-400">Loading audit dashboard…</div>;
+    return <SkeletonDashboard />;
   }
 
   const counts = overview?.status_counts || {};

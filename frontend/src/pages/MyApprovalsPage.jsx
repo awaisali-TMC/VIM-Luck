@@ -5,6 +5,7 @@ import Button from "../components/common/Button";
 import Badge from "../components/common/Badge";
 import KpiCard from "../components/common/KpiCard";
 import Modal from "../components/common/Modal";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 function timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -141,7 +142,7 @@ export default function MyApprovalsPage({ currentUser, onViewInvoice }) {
         )}
 
         {loading ? (
-          <div className="text-center py-8 text-xs text-neutral-500">Loading...</div>
+          <SkeletonTable />
         ) : items.length === 0 ? (
           <div className="text-center py-8 text-xs text-neutral-400">
             {tab === "pending" ? "No pending approvals" : "No history found"}

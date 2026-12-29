@@ -2,6 +2,7 @@ import { useState } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import { checkInvoiceInSAP, previewInvoiceEntry } from "../../services/sapService";
+import { SkeletonTable } from "../common/Skeleton";
 
 /**
  * Client 2026-11-27, point 4: look at the invoice's accounting entry before it is
@@ -54,7 +55,8 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
       action={<Button size="xs" variant="secondary" onClick={show} disabled={busy}>{busy ? "Building…" : entry ? "Refresh" : "Show the entry"}</Button>}
     >
       {error && <div className="bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
-      {!entry && !error && <div className="text-2xs text-neutral-500">Click "Show the entry" to see what parking would send.</div>}
+      {busy && !entry && <SkeletonTable rows={4} cols={6} />}
+      {!entry && !error && !busy && <div className="text-2xs text-neutral-500">Click "Show the entry" to see what parking would send.</div>}
       {entry && (
         <>
           <div className="text-2xs text-neutral-500 mb-2">

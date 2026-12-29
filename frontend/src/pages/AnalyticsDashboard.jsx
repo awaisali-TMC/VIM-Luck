@@ -4,6 +4,7 @@ import KpiCard from "../components/common/KpiCard";
 import Badge from "../components/common/Badge";
 import api from "../services/api";
 import { tokens } from "../styles/tokens";
+import { SkeletonDashboard } from "../components/common/Skeleton";
 
 function fmt(amount, currency = "PKR") {
   if (amount == null) return "---";
@@ -87,7 +88,7 @@ export default function AnalyticsDashboard() {
   if (loading) {
     return (
       <div className="flex flex-col gap-5">
-        <div className="text-center py-12 text-sm text-neutral-400">Loading analytics...</div>
+        <SkeletonDashboard />
       </div>
     );
   }

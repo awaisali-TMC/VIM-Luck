@@ -3,6 +3,7 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import { getOpenGRs } from "../../services/sapService";
 import { clearSrnList, setParkingGRs } from "../../services/invoiceService";
+import { SkeletonTable } from "../common/Skeleton";
 
 /**
  * Lucky Cement (observation F) — GR-wise parking.
@@ -139,6 +140,7 @@ export default function GoodsReceiptsCard({ invoice, editable = false, onChanged
         <div className="mb-3 bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>
       )}
       {data?.message && !grs.length && <div className="text-2xs text-neutral-500">{data.message}</div>}
+      {loading && !data && <SkeletonTable rows={3} cols={4} />}
       {!loading && data && !grs.length && !data.message && (
         <div className="text-2xs text-neutral-500">
           {closed.length > 0

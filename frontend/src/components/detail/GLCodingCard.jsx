@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import api from "../../services/api";
+import { SkeletonLines } from "../common/Skeleton";
 
 export default function GLCodingCard({ invoiceId, lineItems = [], currentUser }) {
   const [accounts, setAccounts] = useState([]);
@@ -114,7 +115,7 @@ export default function GLCodingCard({ invoiceId, lineItems = [], currentUser })
       )}
 
       {loading ? (
-        <div className="text-center py-4 text-2xs text-neutral-400">Loading GL assignments...</div>
+        <SkeletonLines />
       ) : (
         <>
           {/* Add form */}

@@ -1,5 +1,5 @@
 const STATUS_CONFIG = {
-  posted:              { label: "ERP Posting",          bg: "bg-posted-bg",    text: "text-posted-dark",   dot: "bg-posted-base" },
+  posted:              { label: "Posted in SAP",          bg: "bg-posted-bg",    text: "text-posted-dark",   dot: "bg-posted-base" },
   parked:              { label: "Parked",               bg: "bg-warning-bg",   text: "text-warning-dark",  dot: "bg-warning-base" },
   validated:           { label: "Validated",            bg: "bg-info-bg",      text: "text-info-dark",     dot: "bg-info-base" },
   pending_processing:  { label: "Processing",           bg: "bg-pending-bg",   text: "text-pending-dark",  dot: "bg-pending-base" },

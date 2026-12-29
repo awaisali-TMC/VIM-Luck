@@ -5,6 +5,7 @@ import Badge from "../components/common/Badge";
 import KpiCard from "../components/common/KpiCard";
 import Modal from "../components/common/Modal";
 import api from "../services/api";
+import { SkeletonTable } from "../components/common/Skeleton";
 
 const TAX_TYPES = ["gst", "wht", "sed", "fed", "customs", "cess"];
 const APPLIES_TO = ["all", "goods", "services", "import", "export"];
@@ -197,7 +198,7 @@ export default function TaxRulesPage() {
         )}
 
         {loading ? (
-          <div className="text-center py-8 text-xs text-neutral-400">Loading rules...</div>
+          <SkeletonTable />
         ) : rules.length === 0 ? (
           <div className="text-center py-8 text-xs text-neutral-400">No tax rules found</div>
         ) : (

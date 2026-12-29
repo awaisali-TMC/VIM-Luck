@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import Card from "../common/Card";
 import api from "../../services/api";
+import { Skeleton } from "../common/Skeleton";
 
 function formatCurrency(amount, currency = "PKR") {
   if (amount == null) return "---";
@@ -89,7 +90,7 @@ export default function MultiCurrencyCard({ invoice }) {
           <div className="text-2xs text-neutral-500 mb-1">Exchange Rate</div>
           <div className="text-sm font-bold text-brand-600">
             {loading ? (
-              <span className="text-neutral-400">Loading...</span>
+              <Skeleton className="h-4 w-24 mx-auto" />
             ) : effectiveRate ? (
               effectiveRate.toFixed(4)
             ) : (
@@ -106,7 +107,7 @@ export default function MultiCurrencyCard({ invoice }) {
           <div className="text-2xs text-success-dark mb-1">Base Amount</div>
           <div className="text-sm font-bold text-success-dark">
             {loading ? (
-              <span className="text-neutral-400">Loading...</span>
+              <Skeleton className="h-4 w-24 mx-auto" />
             ) : effectiveTotal ? (
               formatCurrency(effectiveTotal, baseCurrency)
             ) : (

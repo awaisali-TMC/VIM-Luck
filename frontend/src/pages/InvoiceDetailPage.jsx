@@ -44,6 +44,7 @@ import { tokens } from "../styles/tokens";
 import { todayIso } from "../utils/dateRange";
 import { sapTransactionOf } from "../utils/sapTransaction";
 import SapTransactionBadge from "../components/common/SapTransactionBadge";
+import { SkeletonDetail } from "../components/common/Skeleton";
 
 /**
  * Status-based action configurations.
@@ -809,7 +810,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   if (loading) {
     return (
       <Card>
-        <Spinner text="Loading invoice..." subtext="Fetching invoice details" />
+        <SkeletonDetail />
       </Card>
     );
   }

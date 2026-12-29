@@ -9,6 +9,7 @@ import DataTable from "../components/common/DataTable";
 import CreateGRNModal from "../components/po/CreateGRNModal";
 import CreateSESModal from "../components/po/CreateSESModal";
 import { tokens } from "../styles/tokens";
+import { SkeletonDetail } from "../components/common/Skeleton";
 
 const STATUS_ACTIONS = {
   draft: [
@@ -54,7 +55,7 @@ export default function PODetailPage({ poId, onBack }) {
   if (loading) {
     return (
       <Card>
-        <Spinner text="Loading purchase order..." subtext="Fetching PO details" />
+        <SkeletonDetail />
       </Card>
     );
   }

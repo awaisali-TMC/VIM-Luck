@@ -13,6 +13,7 @@ import api from "../services/api";
 import { getInvoices } from "../services/invoiceService";
 import { tokens } from "../styles/tokens";
 import { CHART_AXIS_STYLE } from "../utils/chartConfig";
+import { SkeletonDashboard } from "../components/common/Skeleton";
 
 const STAGE_LABELS = {
   draft: "Received",
@@ -54,7 +55,7 @@ export default function APOperatorDashboard({ onViewInvoice, onOpenInbox }) {
   }, []);
 
   if (loading) {
-    return <div className="text-center py-12 text-sm text-neutral-400">Loading dashboard…</div>;
+    return <SkeletonDashboard />;
   }
 
   const counts = overview?.status_counts || {};

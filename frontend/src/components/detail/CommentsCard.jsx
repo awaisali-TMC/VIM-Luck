@@ -3,6 +3,7 @@ import api from "../../services/api";
 import Card from "../common/Card";
 import Button from "../common/Button";
 import { useRoleLabel } from "../../config/roleLabels";
+import { SkeletonLines } from "../common/Skeleton";
 
 function timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -318,7 +319,7 @@ export default function CommentsCard({ entityType, entityId, currentUser }) {
 
       {/* Comment list */}
       {loading ? (
-        <div className="text-center py-4 text-2xs text-neutral-400">Loading...</div>
+        <SkeletonLines />
       ) : comments.length === 0 ? (
         <div className="text-center py-4 text-2xs text-neutral-400">No comments yet. Be the first!</div>
       ) : (

@@ -20,6 +20,7 @@ import {
   getReportInvoices,
   downloadReportExport,
 } from "../services/reportsService";
+import { SkeletonLines, SkeletonTable } from "../components/common/Skeleton";
 
 const PAGE_SIZE = 25;
 
@@ -284,7 +285,7 @@ export default function ReportsPage() {
           The status donut below carries the per-status detail. */}
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 bg-neutral-0 border border-neutral-100 rounded-md shadow-xs px-5 py-3 mb-5">
         {summaryLoading && !summary ? (
-          <span className="text-xs text-neutral-400">Loading summary…</span>
+          <SkeletonLines lines={2} />
         ) : (
           <>
             <span className="text-sm font-bold text-neutral-900">
@@ -342,7 +343,7 @@ export default function ReportsPage() {
         noPad
       >
         {tableLoading && table.items.length === 0 ? (
-          <div className="py-12 text-center text-xs text-neutral-500">Loading invoices…</div>
+          <SkeletonTable rows={8} cols={6} />
         ) : table.items.length === 0 ? (
           <div className="py-12 text-center text-xs text-neutral-400">No invoices match these filters</div>
         ) : (

@@ -8,6 +8,7 @@ import {
   deleteAttachment,
   getDownloadUrl,
 } from "../../services/attachmentService";
+import { SkeletonLines } from "../common/Skeleton";
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */
 
@@ -210,9 +211,7 @@ export default function AttachmentsCard({ invoiceId, currentUser, onSrnsRead }) 
 
       {/* Attachment list */}
       {loading ? (
-        <div className="text-center py-4 text-2xs text-neutral-400">
-          Loading...
-        </div>
+        <SkeletonLines />
       ) : attachments.length === 0 ? (
         <div className="text-center py-6 text-2xs text-neutral-400">
           <span className="text-lg block mb-1">📎</span>
