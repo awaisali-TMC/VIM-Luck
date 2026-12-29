@@ -812,6 +812,37 @@ async def _open_grs_several_pos(db: AsyncSession, inv: Invoice, po, selected: li
     }
 
 
+async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, company_code, currency, posting_date,
+                         items, tax_by_code, tax_amount, gross, calc_tax) -> dict:
+    """The accounting entry VIM is about to send (point 4 of the client's email)."""
+    from app.services import entry_preview
+    note = None
+    try:
+        assignments = await asyncio.to_thread(entry_preview.account_assignments, [
+            ((li.get("po_number") or po.po_number), int(li.get("po_item") or 0)) for li in items])
+    except Exception as exc:
+        assignments = {}
+        note = "The PO's account assignment (EKKN) could not be read: " + " ".join(f"{type(exc).__name__}: {exc}".split())[:200]
+        logger.warning("EKKN not read for invoice %s preview: %s", invoice.id, exc)
+    if not note and not assignments:
+        note = "The PO items have no account assignment in SAP (stock items): SAP posts them to GR/IR clearing."
+    wht = []
+    try:
+        w = await get_invoice_wht(invoice.id, db)
+        picked = {(x["wht_type"], x.get("wht_code")) for x in (w.get("override") or [])}
+        wht = [{"wht_type": x["wht_type"], "wht_code": x.get("wht_code"), "name": x.get("name"), "rate": x.get("rate"),
+                "estimate": x.get("estimate")}
+               for x in w.get("vendor_wht", []) if not picked or (x["wht_type"], x.get("wht_code")) in picked]
+    except Exception as exc:  # the WHT card shows the reason
+        logger.warning("WHT not read for invoice %s preview: %s", invoice.id, exc)
+    name = (sap_po.get("vendor_name") or po.vendor_name or "") if not diff_inv else (invoice.supplier_name or "")
+    return {"ok": True, "preview": entry_preview.build(
+        vendor_number=vendor_number, vendor_name=name, company_code=company_code, currency=currency,
+        reference=invoice.invoice_number or "", document_date=invoice.invoice_date or "", posting_date=posting_date or "",
+        items=items, default_po=po.po_number, tax_by_code=dict(tax_by_code), tax_amount=tax_amount, gross=gross,
+        calc_tax=calc_tax, wht=wht, assignments=assignments, assignment_note=note)}
+
+
 def _other_vendor(cost_vendor: str, vendor_number: str | None) -> bool:
     """A delivery cost SAP assigned to another (freight) vendor than the invoice's."""
     a, b = (cost_vendor or "").strip().lstrip("0"), (vendor_number or "").strip().lstrip("0")
@@ -829,6 +860,28 @@ async def _invoice_party(inv: Invoice, company_code: str | None, po_vendor: str 
     from app.services.sap_po_service import freight_party
     return await asyncio.to_thread(freight_party, inv.supplier_ntn or "", inv.supplier_name or "",
                                    company_code or "", po_vendor or "", cost_vendors)
+
+
+@router.get("/invoices/{invoice_id}/sap-entry")
+async def get_invoice_sap_entry(invoice_id: int, db: AsyncSession = Depends(get_db),
+                                user: InternalUser = Depends(get_current_internal_user)):
+    """Client 2026-11-27, point 6: what SAP recorded for the parked or posted invoice."""
+    inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not inv.sap_document_number:
+        raise HTTPException(status_code=409, detail="The invoice is not in SAP yet.")
+    if not settings.SAP_ENABLED:
+        raise HTTPException(status_code=409, detail="SAP is not enabled on this instance.")
+    _ensure_dll()
+    from app.services.sap_entry import read_entry
+    try:
+        return await asyncio.to_thread(read_entry, inv.sap_document_number, inv.sap_fiscal_year or "",
+                                       inv.sap_company_code or "")
+    except Exception as exc:
+        logger.exception("SAP entry of invoice %s not read", inv.id)
+        raise HTTPException(status_code=502, detail="Could not connect to SAP — "
+                            + " ".join(f"{type(exc).__name__}: {exc}".split())[:300])
 
 
 @router.get("/invoices/{invoice_id}/delivery-costs")
@@ -1360,7 +1413,9 @@ async def post_invoice_to_sap_endpoint(
                    "invoices to SAP is not available yet; only MIR7 (PO-based) invoices are parked.",
         )
 
-    if req.mode not in ("park", "post", "validate", "change"):
+    # "preview" (client 2026-11-27, point 4): every check of a park, then the entry
+    # VIM would send, without calling SAP's invoice BAPIs.
+    if req.mode not in ("park", "post", "validate", "change", "preview"):
         raise HTTPException(status_code=400, detail=f"Unknown mode '{req.mode}'.")
 
     if req.mode == "change":
@@ -1401,7 +1456,7 @@ async def post_invoice_to_sap_endpoint(
     ntn = await vendor_ntn_check(db, invoice)
     if ntn and ntn["status"] == "mismatch":
         msg = ntn_block_message(ntn)
-        if invoice.status in ("validated", "approved"):
+        if invoice.status in ("validated", "approved") and req.mode != "preview":   # a preview changes nothing
             invoice.status = "exception"
             try:
                 warns = json.loads(invoice.warnings) if invoice.warnings else []
@@ -1912,6 +1967,36 @@ async def post_invoice_to_sap_endpoint(
             f"With the delivery costs SAP would get {gross_amount:,.2f}, but the vendor's invoice is "
             f"{billed_total:,.2f}. If the freight is not on this invoice, untick it or set Items to Park "
             "to Goods/service items."))
+
+    # ── Duplicates with the goods receipts this park really uses (client 2026-11-27,
+    # point 2): (b) same GR + same amount in VIM, and (a)+(b) in SAP itself, parked or
+    # posted by any route. An unreadable SAP table does not stop the park; it is said.
+    from app.services.duplicate_detection import find_gr_amount_duplicates
+    gr_dups = await find_gr_amount_duplicates(db, invoice, gr_selection)
+    if gr_dups:
+        raise HTTPException(status_code=409, detail=duplicate_block_message(gr_dups))
+    from app.services.sap_duplicates import find_in_sap, sap_block_message
+    try:
+        sap_dups = [] if not settings.SAP_DUPLICATE_CHECK else await asyncio.to_thread(
+            find_in_sap, vendor_number, invoice.invoice_number or "", company_code, gr_selection, gross_amount,
+            invoice.sap_document_number if req.mode == "change" else "")
+    except Exception as exc:
+        logger.warning("Duplicate check in SAP not possible for invoice %s: %s", invoice.id, exc)
+        sap_dups = []
+        sap_messages.record(invoice, "duplicate", [{"TYPE": "W", "MESSAGE": (
+            "VIM could not check SAP for an existing document of this invoice (RBKP/RSEG not readable): "
+            + " ".join(f"{type(exc).__name__}: {exc}".split())[:200])}])
+        await db.commit()
+    if sap_dups:
+        msg = sap_block_message(sap_dups)
+        sap_messages.record(invoice, "duplicate", [{"TYPE": "E", "MESSAGE": msg}])
+        await db.commit()
+        raise HTTPException(status_code=409, detail=msg)
+
+    if req.mode == "preview":
+        return await _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, company_code, eff_currency,
+                                    eff_posting_date, sap_line_items, tax_by_code, tax_amount_used, gross_amount,
+                                    calc_tax)
 
     # ── Lucky Cement: approval hierarchy must exist (ZINI_VERIFY) ──
     # For the parking user's SAP employee ID and the gross amount actually sent.

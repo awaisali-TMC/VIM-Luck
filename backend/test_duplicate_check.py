@@ -220,6 +220,87 @@ def test_api(client):
     expect("re-send is no longer a duplicate", _dups(client, b).get("is_duplicate") is False)
 
 
+def test_gr_and_sap(client):
+    """Client 2026-11-27, point 2(b): same GR + same amount, in VIM and in SAP; and
+    SAP's own documents for same vendor + reference."""
+    import sqlite3
+    import app.services.sap_duplicates as sd
+    from app.services import sap_connector_fake as fake
+
+    def sql(q, *a):
+        with sqlite3.connect(SCRATCH) as c:
+            c.execute(q, a)
+
+    with sqlite3.connect(SCRATCH) as c:
+        po_id = c.execute("SELECT id FROM purchase_orders WHERE po_number = ?", (PO,)).fetchone()[0]
+    both = ["2026/5000009001/0001", "2026/5000009006/0001"]
+
+    def ready(number, amount=3700000):
+        i = _save(client, number)
+        _match(client, i, po_id)
+        if amount != 3700000:
+            sql("UPDATE invoices SET total_amount = ? WHERE id = ?", amount, i)
+        client.put(f"/api/invoices/{i}/parking-grs", json={"gr_keys": both})
+        return i
+
+    def park(i):
+        return client.post(f"/api/sap/invoices/{i}/post",
+                           json={"mode": "park", "tax_code": "I1", "layout": "goods", "posting_date": "20260312"})
+
+    print("\nSAME GOODS RECEIPT + SAME AMOUNT (VIM)")
+    sql("UPDATE invoices SET is_deleted = 1")            # the earlier sections' invoices
+    first = ready(f"GRA-{uuid.uuid4().hex[:6].upper()}")
+    r = park(first)
+    expect(f"the first invoice parks (got {r.status_code})", r.status_code == 200, r.text[:200])
+    second = ready(f"GRB-{uuid.uuid4().hex[:6].upper()}")
+    d = _dups(client, second)
+    expect("another number, same GRs, same amount -> a duplicate in the banner",
+           d.get("is_duplicate") is True and d["duplicate_matches"][0]["matched_on"] == ["Goods receipt", "Amount"], d)
+    r = park(second)
+    expect(f"...and refused at park, the GRs named (got {r.status_code})",
+           _is_dup_block(r) and "5000009001" in r.text and f"#{first}" in r.text, r.text[:250])
+    other = ready(f"GRC-{uuid.uuid4().hex[:6].upper()}", amount=1000)
+    expect("same GRs, another amount -> not a duplicate", _dups(client, other).get("is_duplicate") is False)
+    sql("UPDATE invoices SET is_deleted = 1 WHERE id IN (?, ?)", second, other)
+
+    print("\nIN SAP ITSELF")
+    number = client.get(f"/api/invoices/{first}").json()["invoice_number"]
+    sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", first)     # VIM forgets it; SAP still has it
+    copy = ready(number)
+    expect("VIM no longer knows the first one", _dups(client, copy).get("is_duplicate") is False)
+    r = park(copy)
+    expect(f"same vendor + reference already in SAP -> refused, the document named (got {r.status_code})",
+           r.status_code == 409 and "same vendor and reference" in r.text and "parked" in r.text, r.text[:250])
+    runs = client.get(f"/api/invoices/{copy}").json().get("sap_messages") or []
+    expect("...and on the invoice's SAP Messages", runs and runs[0]["action"] == "duplicate", runs[:1])
+    sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", copy)
+    again = ready(f"GRD-{uuid.uuid4().hex[:6].upper()}")
+    r = park(again)
+    expect(f"another number, same GRs and gross already in SAP -> refused (got {r.status_code})",
+           r.status_code == 409 and "same goods receipt and amount" in r.text, r.text[:250])
+    fake._store().execute("UPDATE RBKP SET STBLG = '5105999999'")
+    r = park(again)
+    expect(f"once the SAP document is reversed -> parks (got {r.status_code})", r.status_code == 200, r.text[:250])
+    client.post(f"/api/sap/invoices/{again}/unpark")
+    sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", again)
+
+    print("\nSAP NOT READABLE")
+    real = sd.find_in_sap
+
+    def refuse(*a, **k):
+        raise RuntimeError("NOT_AUTHORIZED: RBKP")
+    sd.find_in_sap = refuse
+    try:
+        last = ready(f"GRE-{uuid.uuid4().hex[:6].upper()}", amount=1)
+        r = park(last)
+        runs = client.get(f"/api/invoices/{last}").json().get("sap_messages") or []
+        expect(f"the park goes on (got {r.status_code})", r.status_code == 200, r.text[:200])
+        expect("...and says SAP could not be checked",
+               any(x["action"] == "duplicate" and x["messages"][0]["type"] == "W" for x in runs), runs[:2])
+    finally:
+        sd.find_in_sap = real
+
+
 if __name__ == "__main__":
     test_rule_unit()
 
@@ -231,6 +312,7 @@ if __name__ == "__main__":
 
     with TestClient(main.app) as client:
         test_api(client)
+        test_gr_and_sap(client)
 
     print("\n" + "=" * 60)
     if _failures:

@@ -5,6 +5,22 @@ Handover from Claude Code sessions on this machine (`D:\VIM\VIM-Luck`). Read
 what is still open. (`HANDOFF.md` is the separate product feature-status doc.)
 Newest session first; §1–§5 below are from session 1 and are still accurate.
 
+## 2026-12-29 (later): points 2(b), 4 and 6 of the client email — built, offline only
+
+The user: "jo ho sakta hai wo kar lo, phir sawal ek sath". Built without SAP access (details in CLAUDE.md):
+- **2(b) same GR + same amount** in VIM, and **SAP's own documents** (RBKP/RSEG: same vendor + reference, same GR +
+  gross) at park; unreadable tables only warn.
+- **4 Entry preview** card (`mode="preview"`): vendor, PO lines with EKKN account assignment, tax, WHT estimate.
+  Not SAP's simulation. A preview no longer moves an NTN-mismatch invoice to Exception.
+- **6 Entry in SAP** card: RBKP/RSEG, and BKPF/BSEG/WITH_ITEM once posted.
+- Fake SAP: RBKP now has BUKRS/LIFNR/XBLNR/RMWWR/STBLG, new RSEG, EKKN (service PO 4700009001: GL 4100100, cost
+  center 110100), BKPF, BSEG, WITH_ITEM. A `SAP_FAKE_DB_PATH` file made before this lacks them: delete it once.
+- New tests `test_entry_preview.py`; `test_duplicate_check.py` extended. All 20 offline tests pass, build OK.
+- **Point 5** (scan in SAP) is a proposal only: attach the PDF to the MIR7 document (GOS, object BUS2081, key =
+  company code? + document + year; visible in MIR4 "Attachment list"), optionally also to the PO (BUS2012, ME23N).
+  Needs an RFC from ABAP (or an ArchiveLink content repository from Basis). Not built.
+- All open questions are collected in the reply of this session (ABAP, FI, Basis, IT, client).
+
 ## 2026-12-29: one invoice, several POs (client email 2026-11-27, point 7) — built, offline only
 
 The LAN box is **blocked by IT** (laptop on "Lucky-Cement" Wi-Fi 172.16.108.23, no route to 192.168.15.10; PuTTY times out),

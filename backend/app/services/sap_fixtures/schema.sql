@@ -134,7 +134,42 @@ CREATE TABLE RBKP (
     BELNR TEXT,   -- invoice document number
     GJAHR TEXT,
     RBSTAT TEXT,  -- A = parked, 5 = posted
-    BKTXT TEXT    -- header text (HEADER_TXT); Lucky: chars 1-8 = PERNR
+    BKTXT TEXT,   -- header text (HEADER_TXT); Lucky: chars 1-8 = PERNR
+    BUKRS TEXT,
+    LIFNR TEXT,   -- vendor (from the PO, or DIFF_INV)
+    XBLNR TEXT,   -- reference (REF_DOC_NO)
+    RMWWR TEXT,   -- gross amount
+    STBLG TEXT    -- reversal document
+);
+
+-- FI document of a posted invoice (AWKEY = invoice document + year), its lines and WHT
+CREATE TABLE BKPF (BUKRS TEXT, BELNR TEXT, GJAHR TEXT, BLART TEXT, BUDAT TEXT, AWKEY TEXT);
+CREATE TABLE BSEG (BUKRS TEXT, BELNR TEXT, GJAHR TEXT, BUZEI TEXT, KOART TEXT, HKONT TEXT, LIFNR TEXT,
+                   KOSTL TEXT, SHKZG TEXT, DMBTR TEXT, MWSKZ TEXT, SGTXT TEXT);
+CREATE TABLE WITH_ITEM (BUKRS TEXT, BELNR TEXT, GJAHR TEXT, WITHT TEXT, WT_WITHCD TEXT, WT_QSSHH TEXT, WT_QBSHH TEXT);
+
+-- Einkaufsbeleg Kontierung — PO account assignment
+CREATE TABLE EKKN (
+    EBELN TEXT,
+    EBELP TEXT,
+    SAKTO TEXT,   -- GL account
+    KOSTL TEXT,   -- cost center
+    AUFNR TEXT,   -- order
+    ANLN1 TEXT    -- asset
+);
+
+-- Rechnungseingang Segment — invoice items, with the GR they reference
+CREATE TABLE RSEG (
+    BELNR TEXT,
+    GJAHR TEXT,
+    BUZEI TEXT,
+    EBELN TEXT,
+    EBELP TEXT,
+    LFBNR TEXT,   -- reference document (GR)
+    LFGJA TEXT,
+    LFPOS TEXT,
+    WRBTR TEXT,
+    MENGE TEXT
 );
 
 -- ── Configuration / master data ─────────────────────────────────────────────

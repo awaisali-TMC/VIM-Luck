@@ -44,6 +44,10 @@ settings.DEBUG = True
 settings.SAP_MODE = "fake"
 settings.SAP_ENABLED = True
 settings.SAP_FAKE_DB_PATH = ""
+# These tests park the same GRs and amounts again and again; the duplicate rules on
+# GR + amount have their own test (test_duplicate_check.py).
+settings.DUPLICATE_GR_AMOUNT_CHECK = False
+settings.SAP_DUPLICATE_CHECK = False
 settings.SAP_WORKFLOW_ENABLED = False
 settings.SAP_WF_POLL_SECONDS = 0
 settings.SAP_EMPLOYEE_LOGIN_ENABLED = False

@@ -149,6 +149,10 @@ class Settings(BaseSettings):
     # the ABAP side skips the event for a dry run (see below), to bring the SAP
     # dry run back.
     SAP_WF_DRY_RUN_SAFE: bool = False
+    # Client 2026-11-27, point 2(b): an earlier invoice billing the same goods receipt for the
+    # same amount is a duplicate; and SAP's own invoice documents (RBKP/RSEG) are checked too.
+    DUPLICATE_GR_AMOUNT_CHECK: bool = True
+    SAP_DUPLICATE_CHECK: bool = True
     # HEADER_TXT (BKTXT) sent by the dry run (validate = park + rollback). Lucky's
     # ABAP team (2026-11-20): when BKTXT says this, ZMIR7_PARK raises no workflow
     # event; a real park sends "<8-digit PERNR> <text>" instead.

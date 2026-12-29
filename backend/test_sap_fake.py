@@ -28,6 +28,10 @@ settings.SAP_ENABLED = True
 # Stay hermetic: a developer with SAP_FAKE_DB_PATH set in .env must not have this
 # suite parking documents into the database they are demoing from.
 settings.SAP_FAKE_DB_PATH = ""
+# This test parks the same GRs and amounts again and again (and runs against an existing
+# invoices.db); the duplicate rules on GR + amount have their own test.
+settings.DUPLICATE_GR_AMOUNT_CHECK = False
+settings.SAP_DUPLICATE_CHECK = False
 
 from app.services.sap_connector import SAPConnector  # noqa: E402
 import app.services.sap_po_service as po_svc  # noqa: E402

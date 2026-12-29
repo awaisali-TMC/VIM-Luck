@@ -19,6 +19,8 @@ import SAPPostingCard from "../components/detail/SAPPostingCard";
 import SAPWorkflowStatus from "../components/detail/SAPWorkflowStatus";
 import DeliveryCostsCard from "../components/detail/DeliveryCostsCard";
 import SAPMessagesCard from "../components/detail/SAPMessagesCard";
+import EntryPreviewCard from "../components/detail/EntryPreviewCard";
+import SAPEntryCard from "../components/detail/SAPEntryCard";
 import WHTComplianceCard from "../components/detail/WHTComplianceCard";
 import LineItemsTable from "../components/upload/LineItemsTable";
 import SalesTaxCard from "../components/upload/SalesTaxCard";
@@ -1075,6 +1077,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
       {/* ── SAP's own messages (park, resubmit, unpark, workflow) ── */}
       <SAPMessagesCard runs={invoice.sap_messages} />
 
+      {/* ── Client 2026-11-27, point 6: what SAP recorded (vendor ledger impact) ── */}
+      {!editing && invoice.sap_document_number && !isSupplierViewer && <SAPEntryCard invoice={invoice} />}
+
       {/* ── Duplicate Warning ── */}
       <DuplicateWarningCard
         invoiceId={invoice.id}
@@ -1469,6 +1474,11 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
             onValuesChange={handleSapValues}
           />
         </div>
+      )}
+
+      {/* Client 2026-11-27, point 4: the entry before parking (not once it is in SAP) */}
+      {!editing && !isFV60 && invoice.matched_po_id && !invoice.sap_document_number && (
+        <EntryPreviewCard invoice={invoice} lineItemIds={selectedLineIdArray()} />
       )}
 
       {/* Credit/Debit Note Info */}

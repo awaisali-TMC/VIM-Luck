@@ -36,6 +36,8 @@ KEY_FIELD_LABELS = {
     "ntn": "NTN",
     "vendor": "Vendor",
     "company_code": "Company Code",
+    "gr": "Goods receipt",
+    "amount": "Amount",
 }
 
 
@@ -110,9 +112,10 @@ async def find_key_duplicates(db: AsyncSession, invoice: Invoice) -> list[dict]:
     Only EARLIER invoices count, so the first copy received stays the original and
     is never blocked by a later re-send; the re-send is the duplicate.
     """
+    by_gr = await find_gr_amount_duplicates(db, invoice)
     ref = _norm_ref(invoice.invoice_number)
     if not ref or invoice.id is None:
-        return []
+        return by_gr
 
     candidates = (await db.execute(
         select(Invoice).where(
@@ -123,7 +126,7 @@ async def find_key_duplicates(db: AsyncSession, invoice: Invoice) -> list[dict]:
         ).order_by(Invoice.id)
     )).scalars().all()
     if not candidates:
-        return []
+        return by_gr
 
     po_ids = {i.matched_po_id for i in (invoice, *candidates) if i.matched_po_id}
     pos = {}
@@ -143,12 +146,59 @@ async def find_key_duplicates(db: AsyncSession, invoice: Invoice) -> list[dict]:
         d["po_number"] = po.po_number if po else other.po_reference
         d["matched_on"] = [KEY_FIELD_LABELS[f] for f in matched]
         duplicates.append(d)
-    return duplicates
+    seen = {d["id"] for d in duplicates}
+    return duplicates + [d for d in by_gr if d["id"] not in seen]
+
+
+async def find_gr_amount_duplicates(db: AsyncSession, invoice: Invoice, gr_keys: list[str] | None = None) -> list[dict]:
+    """Client 2026-11-27, point 2(b): an EARLIER live invoice that bills one of the
+    same goods receipts for the same amount (±1). The GRs are the ticked ones (or
+    `gr_keys`, the ones a park is about to use). A freight-only invoice shares its
+    goods invoice's GRs by nature, so it is never compared with a goods invoice."""
+    import json as _json
+    from app.config import settings
+    if invoice.id is None or not settings.DUPLICATE_GR_AMOUNT_CHECK:
+        return []
+    try:
+        mine = set(gr_keys if gr_keys is not None else (_json.loads(invoice.parking_gr_refs) if invoice.parking_gr_refs else []))
+    except (TypeError, ValueError):
+        mine = set()
+    total = float(invoice.total_amount or 0)
+    if not mine or not total:
+        return []
+    freight = invoice.sap_layout == "delivery"
+    rows = (await db.execute(
+        select(Invoice).where(
+            Invoice.id < invoice.id, Invoice.is_deleted == 0, Invoice.status.notin_(_DEAD_STATUSES),
+            Invoice.parking_gr_refs.is_not(None))
+    )).scalars().all()
+    out = []
+    for other in rows:
+        if (other.sap_layout == "delivery") != freight:
+            continue
+        try:
+            theirs = set(_json.loads(other.parking_gr_refs))
+        except (TypeError, ValueError):
+            continue
+        shared = sorted(mine & theirs)
+        if shared and abs(float(other.total_amount or 0) - total) <= 1:
+            d = _to_match_dict(other, "duplicate")
+            d["po_number"] = other.po_reference
+            d["matched_on"] = [KEY_FIELD_LABELS["gr"], KEY_FIELD_LABELS["amount"]]
+            d["shared_grs"] = [k.split("/")[1] for k in shared]
+            out.append(d)
+    return out
 
 
 def duplicate_block_message(duplicates: list[dict]) -> str:
     first = duplicates[0]
     more = f" (and {len(duplicates) - 1} more)" if len(duplicates) > 1 else ""
+    if first.get("shared_grs"):
+        return (
+            f"Duplicate invoice: invoice #{first['id']} ('{first['invoice_number']}', {first['status']}) already "
+            f"bills goods receipt {', '.join(first['shared_grs'])} for the same amount{more}. "
+            "Delete this copy, untick those goods receipts, or mark the earlier invoice as exception, before continuing."
+        )
     against = (f"against PO {first['po_number']}" if "PO" in first["matched_on"]
                else "from the same vendor")
     return (

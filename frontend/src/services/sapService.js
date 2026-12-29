@@ -30,6 +30,18 @@ export async function getInvoiceWHT(invoiceId) {
   return response.data;
 }
 
+export async function getSAPEntry(invoiceId) {
+  // What SAP recorded for the parked / posted invoice (document, items, FI lines, WHT).
+  const response = await api.get(`${BASE}/invoices/${invoiceId}/sap-entry`);
+  return response.data;
+}
+
+export async function previewInvoiceEntry(invoiceId, lineItemIds = null) {
+  // The accounting entry VIM would send to SAP (all park checks, no SAP posting call).
+  const response = await api.post(`${BASE}/invoices/${invoiceId}/post`, { mode: "preview", line_item_ids: lineItemIds || null });
+  return response.data.preview;
+}
+
 export async function getDeliveryCosts(invoiceId) {
   // Open planned delivery costs (freight conditions) of the invoice's matched PO, live from SAP.
   const response = await api.get(`${BASE}/invoices/${invoiceId}/delivery-costs`);

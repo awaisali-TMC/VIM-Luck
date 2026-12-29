@@ -322,10 +322,25 @@ class SAPConnectorFake:
         # No commit — sap_invoice_post calls BAPI_TRANSACTION_COMMIT on success and
         # BAPI_TRANSACTION_ROLLBACK for mode="validate", exactly as against real SAP.
         # A fixture file seeded before BKTXT existed (SAP_FAKE_DB_PATH) lacks it.
-        if "BKTXT" not in {r[1] for r in conn.execute("PRAGMA table_info(RBKP)")}:
-            conn.execute("ALTER TABLE RBKP ADD COLUMN BKTXT TEXT")
-        conn.execute("INSERT INTO RBKP (BELNR, GJAHR, RBSTAT, BKTXT) VALUES (?, ?, ?, ?)",
-                     (doc, year, "5" if post else "A", header.get("HEADER_TXT") or ""))
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(RBKP)")}
+        for col in ("BKTXT", "BUKRS", "LIFNR", "XBLNR", "RMWWR", "STBLG"):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE RBKP ADD COLUMN {col} TEXT")
+        conn.execute("CREATE TABLE IF NOT EXISTS RSEG (BELNR TEXT, GJAHR TEXT, BUZEI TEXT, EBELN TEXT, EBELP TEXT, "
+                     "LFBNR TEXT, LFGJA TEXT, LFPOS TEXT, WRBTR TEXT, MENGE TEXT)")
+        po0 = (items[0].get("PO_NUMBER") or "").strip() if items else ""
+        vendor = (header.get("DIFF_INV") or "").strip() or (conn.execute(
+            "SELECT LIFNR FROM EKKO WHERE EBELN = ?", (po0,)).fetchone() or [""])[0]
+        conn.execute("INSERT INTO RBKP (BELNR, GJAHR, RBSTAT, BKTXT, BUKRS, LIFNR, XBLNR, RMWWR, STBLG) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')",
+                     (doc, year, "5" if post else "A", header.get("HEADER_TXT") or "",
+                      header.get("COMP_CODE") or "", vendor, (header.get("REF_DOC_NO") or "").upper(),
+                      header.get("GROSS_AMOUNT") or ""))
+        for n, it in enumerate(items, start=1):
+            conn.execute("INSERT INTO RSEG VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (doc, year, str(n).zfill(6), it.get("PO_NUMBER") or "", it.get("PO_ITEM") or "",
+                          it.get("REF_DOC") or "", it.get("REF_DOC_YEAR") or "", it.get("REF_DOC_IT") or "",
+                          it.get("ITEM_AMOUNT") or "", it.get("QUANTITY") or ""))
         # Lucky Cement: parking itself raises ZMIR7_PARK's event inside SAP, in
         # the same LUW (VIM raises nothing unless SAP_WF_RAISE_EVENT is on).
         from app.config import settings as _s
@@ -411,6 +426,8 @@ class SAPConnectorFake:
         conn = _store()
         gone = conn.execute(
             "DELETE FROM RBKP WHERE BELNR = ? AND GJAHR = ?", (doc, year)).rowcount
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'RSEG'").fetchone():
+            conn.execute("DELETE FROM RSEG WHERE BELNR = ? AND GJAHR = ?", (doc, year))
 
         if not gone:
             return _shape({"RETURN": [_msg("E", "M8", "022",

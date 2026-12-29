@@ -37,6 +37,10 @@ settings.DEBUG = True
 settings.SAP_MODE = "fake"
 settings.SAP_ENABLED = True
 settings.SAP_FAKE_DB_PATH = ""
+# These tests park the same GRs and amounts again and again; the duplicate rules on
+# GR + amount have their own test (test_duplicate_check.py).
+settings.DUPLICATE_GR_AMOUNT_CHECK = False
+settings.SAP_DUPLICATE_CHECK = False
 settings.SAP_WORKFLOW_ENABLED = False
 settings.SAP_WF_EVENT = ""
 settings.SAP_WF_RAISE_EVENT = True        # sections 2-5: VIM raises the event (old mode)

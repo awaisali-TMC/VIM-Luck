@@ -12,6 +12,7 @@ const TYPES = {
 const ACTIONS = {
   park: "Park", change: "Resubmit", post: "Post", validate: "Check before submit",
   unpark: "Unpark", hierarchy: "Approval hierarchy", workflow: "SAP approval workflow",
+  duplicate: "Duplicate check in SAP",
 };
 
 function Messages({ run }) {

@@ -1,0 +1,105 @@
+import { useState } from "react";
+import Card from "../common/Card";
+import Button from "../common/Button";
+import { previewInvoiceEntry } from "../../services/sapService";
+
+/**
+ * Client 2026-11-27, point 4: look at the invoice's accounting entry before it is
+ * parked. VIM builds it from exactly what the park would send (every park check
+ * runs first); it is not SAP's simulation, which needs an SAP-side confirmation.
+ *
+ * Props: invoice, lineItemIds (selected lines, or null).
+ */
+export default function EntryPreviewCard({ invoice, lineItemIds = null }) {
+  const [entry, setEntry] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const fmt = (n) => (n == null ? "" : Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+  const show = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setEntry(await previewInvoiceEntry(invoice.id, lineItemIds));
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setEntry(null);
+      setError(typeof d === "string" ? d : d?.message || "The entry could not be built.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Entry Preview"
+      subtitle="Vendor line, PO lines, tax and withholding tax that would go to SAP — before parking"
+      action={<Button size="xs" variant="secondary" onClick={show} disabled={busy}>{busy ? "Building…" : entry ? "Refresh" : "Show the entry"}</Button>}
+    >
+      {error && <div className="bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
+      {!entry && !error && <div className="text-2xs text-neutral-500">Click "Show the entry" to see what parking would send.</div>}
+      {entry && (
+        <>
+          <div className="text-2xs text-neutral-500 mb-2">
+            Vendor {entry.vendor.number?.replace(/^0+/, "")} {entry.vendor.name} · company code {entry.company_code} ·
+            reference {entry.reference} · posting date {entry.posting_date} · {entry.currency}
+          </div>
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="text-2xs text-neutral-500 uppercase tracking-wider">
+                <th className="text-left py-1.5 px-2">Account</th>
+                <th className="text-left py-1.5 px-2">Cost center</th>
+                <th className="text-left py-1.5 px-2">Text</th>
+                <th className="text-left py-1.5 px-2">Tax</th>
+                <th className="text-right py-1.5 px-2">Debit</th>
+                <th className="text-right py-1.5 px-2">Credit</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entry.lines.map((l, i) => (
+                <tr key={i} className="border-t border-neutral-100">
+                  <td className="py-1.5 px-2 font-mono">{l.account}</td>
+                  <td className="py-1.5 px-2 font-mono">{l.cost_center || ""}</td>
+                  <td className="py-1.5 px-2">
+                    {l.text}
+                    {l.quantity != null && <span className="text-neutral-500"> · {l.quantity} {l.unit}</span>}
+                  </td>
+                  <td className="py-1.5 px-2 font-mono">{l.tax_code || ""}</td>
+                  <td className="py-1.5 px-2 text-right font-mono">{l.side === "debit" ? fmt(l.amount) : ""}</td>
+                  <td className="py-1.5 px-2 text-right font-mono">{l.side === "credit" ? fmt(l.amount) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-neutral-200 font-semibold">
+                <td className="py-2 px-2" colSpan={4}>
+                  Total {entry.balanced ? <span className="text-success-dark font-normal">· balanced</span>
+                    : <span className="text-danger-dark font-normal">· not balanced</span>}
+                </td>
+                <td className="py-2 px-2 text-right font-mono">{fmt(entry.debit)}</td>
+                <td className="py-2 px-2 text-right font-mono">{fmt(entry.credit)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          {entry.withholding_tax?.length > 0 && (
+            <div className="mt-3 text-xs">
+              <div className="text-2xs font-semibold text-neutral-500 uppercase mb-1">Withholding tax (estimate)</div>
+              {entry.withholding_tax.map((w) => (
+                <div key={`${w.wht_type}/${w.wht_code}`} className="flex justify-between py-0.5">
+                  <span><span className="font-mono">{w.wht_type}</span> {w.name} {w.rate != null && `· ${w.rate}%`}</span>
+                  <span className="font-mono">{fmt(w.estimate)}</span>
+                </div>
+              ))}
+              <div className="flex justify-between pt-1 border-t border-neutral-100 font-semibold">
+                <span>Vendor after withholding tax</span>
+                <span className="font-mono">{fmt(entry.vendor_net_of_wht)}</span>
+              </div>
+            </div>
+          )}
+          {entry.assignment_note && <div className="mt-2 text-2xs text-neutral-500">{entry.assignment_note}</div>}
+          <div className="mt-2 text-2xs text-neutral-400">{entry.note}</div>
+        </>
+      )}
+    </Card>
+  );
+}
