@@ -352,7 +352,13 @@ def fetch_grn_for_po(po_number: str) -> list[dict]:
     Returns a list of:
         {grn_number, grn_year, grn_date, plant,
          line_items: [{po_item, material_number, received_quantity,
-                       amount, movement_types}]}
+                       amount, movement_types, release_of, released}]}
+
+    Two-step receipts: a 103 puts the goods into quality inspection and EKBE keeps
+    it with quantity 0; each 105 that releases them carries the quantity and points
+    back at the 103 (LFBNR / LFGJA). ``release_of`` on a 105 line is that 103
+    number; ``released`` on a 103 line lists its 105s ({grn_number, quantity}).
+    Only for display: ``received_quantity`` is unchanged.
     """
     sap = _get_connector()
     sap.connect()
@@ -381,6 +387,8 @@ def fetch_grn_for_po(po_number: str) -> list[dict]:
                     {"FIELDNAME": "WERKS"},   # plant
                     {"FIELDNAME": "MATNR"},   # material
                     {"FIELDNAME": "SHKZG"},   # debit/credit (S = receipt, H = reversal)
+                    {"FIELDNAME": "LFBNR"},   # reference document (a 105's 103)
+                    {"FIELDNAME": "LFGJA"},   # its year
                 ],
             },
             tables=["DATA", "FIELDS"],
@@ -393,6 +401,7 @@ def fetch_grn_for_po(po_number: str) -> list[dict]:
         rows = _parse_delimited_rows(result.get("DATA", []), result.get("FIELDS", []))
 
         grns: dict = {}
+        releases: list = []     # (103 key, po item, 105 number, quantity)
         for r in rows:
             belnr = r.get("BELNR", "").strip()
             if not belnr:
@@ -426,12 +435,26 @@ def fetch_grn_for_po(po_number: str) -> list[dict]:
             mvt = r.get("BWART", "").strip()
             if mvt:
                 li["_movements"].add(mvt)
+            ref = r.get("LFBNR", "").strip()
+            if mvt in ("105", "106") and ref and ref != belnr:
+                li["release_of"] = ref
+                releases.append(((ref, r.get("LFGJA", "").strip() or gjahr), item, belnr, qty))
+
+        for ref_key, item, rel_no, qty in releases:
+            li = grns.get(ref_key, {}).get("_items", {}).get(item)
+            if li is None:
+                continue
+            done = li.setdefault("released", {})
+            done[rel_no] = done.get(rel_no, 0.0) + qty
 
         out = []
         for g in grns.values():
             line_items = []
             for li in sorted(g["_items"].values(), key=lambda x: x["po_item"]):
                 li["movement_types"] = sorted(li.pop("_movements"))
+                li.setdefault("release_of", None)
+                li["released"] = [{"grn_number": n, "quantity": round(q, 3)}
+                                  for n, q in sorted(li.get("released", {}).items())]
                 li["received_quantity"] = round(li["received_quantity"], 3)
                 li["amount"] = round(li["amount"], 2)
                 line_items.append(li)

@@ -171,43 +171,71 @@ const SAPGRNFetch = forwardRef(function SAPGRNFetch({ defaultPoNumber = "", onPo
         <div className="text-2xs text-neutral-500 px-1">No goods receipts found in SAP for this PO.</div>
       )}
 
-      {grns && grns.length > 0 && (
-        <>
-          {grns.map((g) => (
-            <div key={`${g.grn_number}-${g.grn_year}`} className="border border-neutral-200 rounded-base overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-2.5 bg-neutral-25 border-b border-neutral-100">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-bold text-neutral-900">{g.grn_number}</span>
-                  <span className="text-2xs text-neutral-500">Doc year {g.grn_year}</span>
-                  {g.plant && <span className="text-2xs text-neutral-500">Plant {g.plant}</span>}
-                </div>
-                <span className="text-2xs text-neutral-600">{g.grn_date || "—"}</span>
-              </div>
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="bg-neutral-25">
-                    <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">PO Item</th>
-                    <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Material</th>
-                    <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-right">Received Qty</th>
-                    <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Movement</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {g.line_items.map((li, idx) => (
-                    <tr key={li.po_item ?? idx} className={idx % 2 === 0 ? "bg-neutral-0" : "bg-neutral-25"}>
+      {grns && grns.length > 0 && (() => {
+        // One row per GRN line, in plain words. A two-step receipt is a 103 (goods
+        // into quality check, kept by SAP with quantity 0) and a 105 that releases
+        // them with the quantity; the 103 row says how much its 105s released.
+        const rows = grns.flatMap((g) => g.line_items.map((li) => ({ g, li })));
+        const kind = (li) => {
+          const m = li.movement_types || [];
+          if (m.includes("105")) return { label: "Released (105)", note: li.release_of ? `from ${li.release_of}` : "" };
+          if (m.includes("103")) {
+            const rel = li.released || [];
+            const total = rel.reduce((s, r) => s + (r.quantity || 0), 0);
+            return {
+              label: "Quality check (103)",
+              note: rel.length ? `released ${fmt(total)} by ${rel.map((r) => r.grn_number).join(", ")}` : "not released yet",
+              qty: rel.length ? total : null,
+            };
+          }
+          if (m.some((x) => x === "102" || x === "104" || x === "106" || x === "122")) return { label: `Reversal / return (${m.join(", ")})`, note: "" };
+          if (m.includes("101")) return { label: "Goods receipt (101)", note: "" };
+          return { label: m.join(", ") || "—", note: "" };
+        };
+        const has103 = rows.some(({ li }) => (li.movement_types || []).includes("103"));
+        return (
+          <div className="border border-neutral-200 rounded-base overflow-x-auto">
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr className="bg-neutral-25">
+                  <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">GRN</th>
+                  <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Date</th>
+                  <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">PO item</th>
+                  <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Material</th>
+                  <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">What happened</th>
+                  <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-right">Quantity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ g, li }, idx) => {
+                  const k = kind(li);
+                  const q = k.qty ?? li.received_quantity;
+                  return (
+                    <tr key={`${g.grn_number}-${g.grn_year}-${li.po_item}`} className={idx % 2 === 0 ? "bg-neutral-0" : "bg-neutral-25"}>
+                      <td className="px-3 py-2 border-b border-neutral-50 font-semibold text-neutral-900">{g.grn_number}</td>
+                      <td className="px-3 py-2 border-b border-neutral-50 text-neutral-600 whitespace-nowrap">{g.grn_date || "—"}</td>
                       <td className="px-3 py-2 border-b border-neutral-50 text-neutral-600">{li.po_item}</td>
                       <td className="px-3 py-2 border-b border-neutral-50 text-neutral-600">{li.material_number || "—"}</td>
-                      <td className="px-3 py-2 border-b border-neutral-50 text-right font-mono">{fmt(li.received_quantity)}</td>
-                      <td className="px-3 py-2 border-b border-neutral-50 text-neutral-500">{(li.movement_types || []).join(", ") || "—"}</td>
+                      <td className="px-3 py-2 border-b border-neutral-50 text-neutral-700">
+                        {k.label}
+                        {k.note && <span className="text-2xs text-neutral-500"> · {k.note}</span>}
+                      </td>
+                      <td className={`px-3 py-2 border-b border-neutral-50 text-right font-mono ${q < 0 ? "text-danger-dark" : k.qty != null ? "text-neutral-400" : ""}`}
+                        title={k.qty != null ? "Counted on its 105 row, not twice" : undefined}>
+                        {k.qty == null && (li.movement_types || []).includes("103") ? "—" : fmt(q)}
+                      </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="px-3 py-2 text-2xs text-neutral-500 bg-neutral-25">
+              {grns.length} GRN(s) · live from SAP
+              {has103 && " · a 103 holds the goods in quality check; its quantity is what its 105 released, and the invoice is checked against the 105"}
             </div>
-          ))}
-          <span className="text-2xs text-neutral-500">{grns.length} GRN(s) · live from SAP</span>
-        </>
-      )}
+          </div>
+        );
+      })()}
     </div>
   );
 });

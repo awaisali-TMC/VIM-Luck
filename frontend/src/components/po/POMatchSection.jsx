@@ -28,6 +28,42 @@ import Card from "../common/Card";
 import Badge from "../common/Badge";
 import Button from "../common/Button";
 
+const num = (n) => (n == null ? "" : Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }));
+
+/**
+ * A match line in plain sentences: quantity, price and goods receipt, each with a
+ * tone (ok / info / bad). Billing LESS than the PO line is normal (part of the PO)
+ * and is said so, not shown as a red difference.
+ */
+function lineFindings(lm, matchType) {
+  const out = [];
+  if (lm.po_line_item_id == null) return [{ tone: "bad", text: "No PO line found for this invoice line." }];
+  if (lm.invoice_line_item_id == null) return [{ tone: "info", text: "This PO line is not billed on this invoice." }];
+  const iq = lm.invoice_line_qty, pq = lm.po_line_qty;
+  if (iq != null && pq != null) {
+    if (lm.quantity_match) out.push({ tone: "ok", text: `Quantity ${num(iq)} — same as the PO.` });
+    else if (iq < pq) out.push({ tone: "info", text: `Bills ${num(iq)} of the ${num(pq)} on the PO — part of the PO, the rest can come on later invoices.` });
+    else out.push({ tone: "bad", text: `Bills ${num(iq)}, but the PO has only ${num(pq)} — more than ordered.` });
+  }
+  const ip = lm.invoice_line_price, pp = lm.po_line_price;
+  if (ip != null && pp != null) {
+    const pct = lm.price_diff_pct != null ? ` (${Math.abs(lm.price_diff_pct).toFixed(1)}%)` : "";
+    if (lm.price_match) out.push({ tone: "ok", text: `Price ${num(ip)} — same as the PO.` });
+    else out.push({ tone: "bad", text: `Price ${num(ip)} is ${ip > pp ? "above" : "below"} the PO price ${num(pp)}${pct}.` });
+  }
+  if (matchType === "3-way") {
+    const rec = (lm.grn_received_qty || 0) + (lm.ses_completed_qty || 0);
+    const what = lm.ses_completed_qty != null ? "confirmed by entry sheet" : "received (GRN)";
+    if (lm.grn_received_qty == null && lm.ses_completed_qty == null) out.push({ tone: "bad", text: "Nothing received in SAP yet for this PO line." });
+    else if (iq != null && iq > rec * 1.0001) out.push({ tone: "bad", text: `Only ${num(rec)} ${what} — the invoice bills more than that.` });
+    else out.push({ tone: "ok", text: `${num(rec)} ${what} — covers what is billed.` });
+  }
+  return out;
+}
+
+const TONE = { ok: "text-success-dark", info: "text-neutral-600", bad: "text-danger-dark" };
+const MARK = { ok: "\u2713", info: "\u2022", bad: "\u2717" };
+
 export default function POMatchSection({ invoiceId, poReference, matchedPoId = null, extraPoIds = [], onMatched, readOnly = false }) {
   const [selectedPO, setSelectedPO] = useState(null);
   const [matchType, setMatchType] = useState("2-way");
@@ -493,11 +529,14 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
               </div>
               <div className="flex items-center gap-2">
                 {result.total_amount_diff != null && (
-                  <span className={`text-2xs font-mono ${
-                    Math.abs(result.total_amount_diff) < 1 ? "text-success-dark" : "text-danger-dark"
+                  <span className={`text-2xs ${
+                    Math.abs(result.total_amount_diff) < 1 ? "text-success-dark"
+                      : result.total_amount_diff < 0 ? "text-neutral-600" : "text-danger-dark"
                   }`}>
-                    Diff: {Number(result.total_amount_diff).toLocaleString()}
-                    {result.total_amount_diff_pct != null && ` (${result.total_amount_diff_pct.toFixed(1)}%)`}
+                    {Math.abs(result.total_amount_diff) < 1 ? "Same total as the PO"
+                      : result.total_amount_diff < 0
+                        ? `${num(-result.total_amount_diff)} less than the PO total (part of the PO)`
+                        : `${num(result.total_amount_diff)} more than the PO total`}
                   </span>
                 )}
                 {!readOnly && (
@@ -522,20 +561,18 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
                       <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Status</th>
                       <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">Invoice Line</th>
                       <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">PO Line</th>
-                      <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-center">Qty</th>
-                      <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-center">Price</th>
-                      <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-right">Qty Diff</th>
-                      <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-right">Price Diff</th>
-                      {result.match_type === "3-way" && (
-                        <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-right">GRN/SES</th>
-                      )}
+                      <th className="px-3 py-2 text-2xs font-semibold text-neutral-500 uppercase text-left">What we found</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(result.line_matches || []).map((lm, idx) => (
                       <tr key={lm.id || idx} className={idx % 2 === 0 ? "bg-neutral-0" : "bg-neutral-25"}>
                         <td className="px-3 py-2 border-b border-neutral-50">
-                          <Badge status={lm.match_status} size="xs" />
+                          {lineFindings(lm, result.match_type).every((f) => f.tone !== "bad") && lm.match_status === "partial_match" ? (
+                            <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-success-bg text-success-dark whitespace-nowrap">Part of PO</span>
+                          ) : (
+                            <Badge status={lm.match_status} size="xs" />
+                          )}
                         </td>
                         <td className="px-3 py-2 border-b border-neutral-50">
                           <div className="text-neutral-800 truncate max-w-[180px]" title={lm.invoice_line_description}>
@@ -557,58 +594,28 @@ export default function POMatchSection({ invoiceId, poReference, matchedPoId = n
                             </div>
                           )}
                         </td>
-                        <td className="px-3 py-2 border-b border-neutral-50 text-center">
-                          {lm.quantity_match ? (
-                            <span className="text-success-dark font-semibold">&#10003;</span>
-                          ) : (
-                            <span className="text-danger-dark font-semibold">&#10007;</span>
-                          )}
+                        <td className="px-3 py-2 border-b border-neutral-50">
+                          {lineFindings(lm, result.match_type).map((f, k) => (
+                            <div key={k} className={`text-2xs ${TONE[f.tone]}`}>
+                              <span className="font-semibold mr-1">{MARK[f.tone]}</span>{f.text}
+                            </div>
+                          ))}
                         </td>
-                        <td className="px-3 py-2 border-b border-neutral-50 text-center">
-                          {lm.price_match ? (
-                            <span className="text-success-dark font-semibold">&#10003;</span>
-                          ) : (
-                            <span className="text-danger-dark font-semibold">&#10007;</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 border-b border-neutral-50 text-right font-mono text-2xs">
-                          {lm.quantity_diff != null ? (
-                            <span className={Math.abs(lm.quantity_diff) < 0.01 ? "text-success-dark" : "text-danger-dark"}>
-                              {lm.quantity_diff > 0 ? "+" : ""}{lm.quantity_diff.toFixed(2)}
-                              {lm.quantity_diff_pct != null && ` (${lm.quantity_diff_pct.toFixed(1)}%)`}
-                            </span>
-                          ) : "\u2014"}
-                        </td>
-                        <td className="px-3 py-2 border-b border-neutral-50 text-right font-mono text-2xs">
-                          {lm.price_diff != null ? (
-                            <span className={Math.abs(lm.price_diff) < 0.01 ? "text-success-dark" : "text-danger-dark"}>
-                              {lm.price_diff > 0 ? "+" : ""}{lm.price_diff.toFixed(2)}
-                              {lm.price_diff_pct != null && ` (${lm.price_diff_pct.toFixed(1)}%)`}
-                            </span>
-                          ) : "\u2014"}
-                        </td>
-                        {result.match_type === "3-way" && (
-                          <td className="px-3 py-2 border-b border-neutral-50 text-right font-mono text-2xs text-neutral-600">
-                            {lm.grn_received_qty != null && `GRN: ${lm.grn_received_qty}`}
-                            {lm.ses_completed_qty != null && `SES: ${lm.ses_completed_qty}`}
-                            {lm.grn_received_qty == null && lm.ses_completed_qty == null && "\u2014"}
-                          </td>
-                        )}
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 {/* Reasoning detail */}
                 {(result.line_matches || []).some((lm) => lm.reasoning) && (
-                  <div className="px-5 py-3 border-t border-neutral-100 bg-neutral-25">
-                    <div className="text-2xs font-semibold text-neutral-500 uppercase mb-1">Match Reasoning</div>
+                  <details className="px-5 py-3 border-t border-neutral-100 bg-neutral-25">
+                    <summary className="text-2xs font-semibold text-neutral-500 uppercase mb-1 cursor-pointer">Technical details</summary>
                     {(result.line_matches || []).filter((lm) => lm.reasoning).map((lm, idx) => (
                       <div key={idx} className="text-2xs text-neutral-600 mb-1">
                         <span className="font-medium">{lm.invoice_line_description || `Line ${idx + 1}`}:</span>{" "}
                         {lm.reasoning}
                       </div>
                     ))}
-                  </div>
+                  </details>
                 )}
               </div>
             )}

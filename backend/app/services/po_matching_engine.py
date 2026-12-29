@@ -231,8 +231,12 @@ def match_invoice_to_po(
         inv_desc_short = (inv_li.get("description", "") or "")[:40]
         po_desc_short = (best_po.get("description", "") or "")[:40]
         reasons.append(f"Desc: '{inv_desc_short}' ~ '{po_desc_short}' (name~{best_desc:.2f}, match score {best_score:.2f})")
-        reasons.append(f"Qty: {inv_qty} vs {po_qty} ({qty_diff_pct:+.1f}%) {'OK' if qty_within else 'OVER'}")
-        reasons.append(f"Price: {inv_price} vs {po_price} ({price_diff_pct:+.1f}%) {'OK' if price_within else 'OVER'}")
+        # "OVER" was printed for any difference, also when the invoice bills LESS
+        # than the PO (part of the PO), which read as an error.
+        qty_word = "OK" if qty_within else ("LESS than PO" if qty_diff < 0 else "MORE than PO")
+        price_word = "OK" if price_within else ("BELOW PO price" if price_diff < 0 else "ABOVE PO price")
+        reasons.append(f"Qty: {inv_qty} vs {po_qty} ({qty_diff_pct:+.1f}%) {qty_word}")
+        reasons.append(f"Price: {inv_price} vs {po_price} ({price_diff_pct:+.1f}%) {price_word}")
         if match_type == "3-way":
             total_rcvd = (grn_qty or 0) + (ses_qty or 0)
             reasons.append(f"3-way: received={total_rcvd} {'OK' if three_way_ok else 'FAIL'}")

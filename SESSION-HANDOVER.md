@@ -10,9 +10,8 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 **Git:** `dev-shahzaib` = `5b6d883` plus this note. `main` = `2c2c808` (27 Nov); everything of 29 Dec is on `dev-shahzaib`
 only — merge to `main` only when the user asks (fast-forward: `git push origin HEAD:main`).
 
-**LAN box blocked by IT.** The laptop (HO-PWC, "Lucky-Cement" Wi-Fi, 172.16.108.23) has no route to 192.168.15.10
-(ping and port 22 fail; FortiClient VPN and LAN cable not connected). Nothing has run on AUP since 27 Nov. An email to IT
-asking to open ports 22 / 5173 / 8000 was drafted for the user.
+**LAN box:** was blocked by IT on 29 Dec; **open again the same day** (ports 22, 5173, 8000 reachable from HO-PWC,
+172.16.108.23). Nothing has run on AUP since 27 Nov. A Basis email (read access for TMC_VIM) was drafted for the user.
 
 **How the user works:** simple Roman Urdu; ask before every commit, then commit and push together as `ai.engineers1`
 with the Co-Authored-By line; `dev-shahzaib` only. Commands, test runner and "don'ts" are in the 2026-11-24 section below
