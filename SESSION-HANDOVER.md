@@ -33,7 +33,7 @@ duplicate on vendor + number, Vendor Code, reference document category (Delivery
 size; and from 24 Nov freight invoices, WHT choice, SAP Messages, GRN summary reading, combination auto-tick.
 
 **Client email 27 Nov, status:** 1 built (but Hamza's NTN is in no LFA1 field; FI must say where) · 2(a) built ·
-2(b) built · 3 WHT by nature/filer waits for the client's code list · 4 preview built, Check in SAP waits for ABAP ·
+2(b) built · 3 WHT by nature/filer waits for the client's code list (decided 29 Dec: service = material group 999 or item category D, else goods; filer = both Income Tax and Sales Tax ATL) · 4 preview built, Check in SAP waits for ABAP ·
 5 scan in SAP not built (needs an ABAP RFC; proposal: GOS on the MIR7 document BUS2081 and/or the PO BUS2012) ·
 6 built · 7 built · 8 built.
 
