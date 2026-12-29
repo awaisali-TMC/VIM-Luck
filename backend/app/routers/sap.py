@@ -836,7 +836,7 @@ async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, compa
     except Exception as exc:  # the WHT card shows the reason
         logger.warning("WHT not read for invoice %s preview: %s", invoice.id, exc)
     name = (sap_po.get("vendor_name") or po.vendor_name or "") if not diff_inv else (invoice.supplier_name or "")
-    return {"ok": True, "preview": entry_preview.build(
+    return {"ok": True, "sap_check_available": settings.SAP_SIMULATE_ENABLED, "preview": entry_preview.build(
         vendor_number=vendor_number, vendor_name=name, company_code=company_code, currency=currency,
         reference=invoice.invoice_number or "", document_date=invoice.invoice_date or "", posting_date=posting_date or "",
         items=items, default_po=po.po_number, tax_by_code=dict(tax_by_code), tax_amount=tax_amount, gross=gross,
@@ -1415,7 +1415,8 @@ async def post_invoice_to_sap_endpoint(
 
     # "preview" (client 2026-11-27, point 4): every check of a park, then the entry
     # VIM would send, without calling SAP's invoice BAPIs.
-    if req.mode not in ("park", "post", "validate", "change", "preview"):
+    # "simulate": SAP's own posting checks (CREATE1 + rollback), see SAP_SIMULATE_ENABLED.
+    if req.mode not in ("park", "post", "validate", "change", "preview", "simulate"):
         raise HTTPException(status_code=400, detail=f"Unknown mode '{req.mode}'.")
 
     if req.mode == "change":
@@ -1993,6 +1994,11 @@ async def post_invoice_to_sap_endpoint(
         await db.commit()
         raise HTTPException(status_code=409, detail=msg)
 
+    if req.mode == "simulate" and not settings.SAP_SIMULATE_ENABLED:
+        raise HTTPException(status_code=409, detail=(
+            "Check in SAP is off: it posts with BKTXT = VALIDATE and rolls back, and SAP's workflow is not "
+            "rolled back. It is switched on (SAP_SIMULATE_ENABLED) once Lucky's ABAP team has the VALIDATE "
+            "check live for BAPI_INCOMINGINVOICE_CREATE1."))
     if req.mode == "preview":
         return await _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, company_code, eff_currency,
                                     eff_posting_date, sap_line_items, tax_by_code, tax_amount_used, gross_amount,
@@ -2086,12 +2092,12 @@ async def post_invoice_to_sap_endpoint(
             detail=f"SAP posting call failed ({kind}) — {reason}",
         )
 
-    # ── VALIDATE (dry run): return the outcome; only SAP's messages are kept ──
-    if req.mode == "validate" or not sap_result.get("success"):
+    # ── VALIDATE / SIMULATE (dry runs): return the outcome; only SAP's messages are kept ──
+    if req.mode in ("validate", "simulate") or not sap_result.get("success"):
         sap_messages.record(invoice, req.mode, sap_result.get("return_messages"),
                             summary=sap_result.get("message") or "", ok=bool(sap_result.get("success")))
         await db.commit()
-    if req.mode == "validate":
+    if req.mode in ("validate", "simulate"):
         return {
             "ok": sap_result.get("success", False),
             "message": sap_result.get("message"),

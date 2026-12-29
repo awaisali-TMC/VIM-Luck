@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Card from "../common/Card";
 import Button from "../common/Button";
-import { previewInvoiceEntry } from "../../services/sapService";
+import { checkInvoiceInSAP, previewInvoiceEntry } from "../../services/sapService";
 
 /**
  * Client 2026-11-27, point 4: look at the invoice's accounting entry before it is
@@ -10,10 +10,12 @@ import { previewInvoiceEntry } from "../../services/sapService";
  *
  * Props: invoice, lineItemIds (selected lines, or null).
  */
-export default function EntryPreviewCard({ invoice, lineItemIds = null }) {
+export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecked }) {
   const [entry, setEntry] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [check, setCheck] = useState(null);      // SAP's answer to "Check in SAP"
+  const [checking, setChecking] = useState(false);
   const fmt = (n) => (n == null ? "" : Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
   const show = async () => {
@@ -27,6 +29,21 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null }) {
       setError(typeof d === "string" ? d : d?.message || "The entry could not be built.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  // SAP's own posting checks (CREATE1 with BKTXT = VALIDATE, rolled back).
+  const checkInSAP = async () => {
+    setChecking(true);
+    setCheck(null);
+    try {
+      setCheck(await checkInvoiceInSAP(invoice.id, lineItemIds));
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      setCheck({ ok: false, message: typeof d === "string" ? d : d?.message || "SAP could not be asked.", sap_return: [] });
+    } finally {
+      setChecking(false);
+      onChecked?.();          // SAP's messages are stored on the invoice
     }
   };
 
@@ -94,6 +111,23 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null }) {
                 <span>Vendor after withholding tax</span>
                 <span className="font-mono">{fmt(entry.vendor_net_of_wht)}</span>
               </div>
+            </div>
+          )}
+          {entry.sap_check_available && (
+            <div className="mt-3 border-t border-neutral-100 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-2xs text-neutral-500">SAP's own posting checks (nothing is saved in SAP)</span>
+                <Button size="xs" onClick={checkInSAP} disabled={checking}>{checking ? "Asking SAP…" : "Check in SAP"}</Button>
+              </div>
+              {check && (
+                <div className={`mt-2 text-2xs rounded-md px-3 py-2 border ${check.ok
+                  ? "bg-success-bg border-success-base text-success-dark" : "bg-danger-bg border-danger-base text-danger-dark"}`}>
+                  {check.message}
+                  {(check.sap_return || []).filter((m) => (m.TYPE || m.type) !== "S").map((m, i) => (
+                    <div key={i} className="mt-0.5">{m.TYPE || m.type} {m.ID || ""} {m.NUMBER || ""}: {m.MESSAGE || m.text}</div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {entry.assignment_note && <div className="mt-2 text-2xs text-neutral-500">{entry.assignment_note}</div>}

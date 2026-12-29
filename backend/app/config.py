@@ -157,6 +157,12 @@ class Settings(BaseSettings):
     # ABAP team (2026-11-20): when BKTXT says this, ZMIR7_PARK raises no workflow
     # event; a real park sends "<8-digit PERNR> <text>" instead.
     SAP_DRY_RUN_HEADER_TEXT: str = "VALIDATE"
+    # "Check in SAP" (client 2026-11-27, point 4): BAPI_INCOMINGINVOICE_CREATE1 with
+    # BKTXT = SAP_DRY_RUN_HEADER_TEXT, then ROLLBACK, so SAP runs every posting check
+    # (balance, tax, tolerances, WHT) and nothing is saved. SAP's workflow is NOT rolled
+    # back, so this stays off until Lucky's ABAP team has its VALIDATE check live for
+    # CREATE1 too (they agreed 2026-12-29 to skip the event when BKTXT = VALIDATE).
+    SAP_SIMULATE_ENABLED: bool = False
     # The DB tables VIM reads the workflow outcome from (RFC_READ_TABLE). On
     # AUP "ZMIR7_WF_LOG" turned out to be a STRUCTURE (TABLE_WITHOUT_DATA,
     # 2026-11-20), so the real transparent table names come from the ABAP team

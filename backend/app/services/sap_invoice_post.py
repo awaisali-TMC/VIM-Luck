@@ -237,7 +237,7 @@ def post_invoice_to_sap(
             # Basic Data "Text" (BKTXT); Lucky Cement: PERNR in chars 1-8
             # A dry run sends the marker instead, so SAP raises no workflow for
             # a park that is rolled back (Lucky ABAP team, 2026-11-20).
-            "HEADER_TXT": ((settings.SAP_DRY_RUN_HEADER_TEXT or "VALIDATE")[:25] if mode == "validate"
+            "HEADER_TXT": ((settings.SAP_DRY_RUN_HEADER_TEXT or "VALIDATE")[:25] if mode in ("validate", "simulate")
                            else build_header_text(header_text or f"einv-{invoice_number}", initiator_sap_user)),
         }
         # Invoicing party, only when it is not the PO's vendor (a transporter's own
@@ -307,8 +307,11 @@ def post_invoice_to_sap(
         # (duplicate check, entry-sheet/account assignment, dates, tax) but ALWAYS
         # rolls back, so no document is created — used to pre-flight an invoice at
         # submit-for-approval time.
-        bapi_name = "BAPI_INCOMINGINVOICE_CREATE1" if mode == "post" else "BAPI_INCOMINGINVOICE_PARK"
-        verb = {"park": "Parking", "post": "Posting", "validate": "Validating"}.get(mode, "Posting")
+        # SIMULATE runs the posting BAPI (CREATE1: SAP's full posting checks, as
+        # MIRO's Simulate/Messages) and always rolls back; BKTXT = VALIDATE keeps
+        # ZMIR7 from starting a workflow for it.
+        bapi_name = "BAPI_INCOMINGINVOICE_CREATE1" if mode in ("post", "simulate") else "BAPI_INCOMINGINVOICE_PARK"
+        verb = {"park": "Parking", "post": "Posting", "validate": "Validating", "simulate": "Simulating"}.get(mode, "Posting")
         logger.info(
             f"{verb} invoice to SAP via {bapi_name}: ref={invoice_number}, PO={po_num}, "
             f"vendor={vendor_number}, amount={gross_amount} {currency}, "
@@ -352,8 +355,8 @@ def post_invoice_to_sap(
             if msg.get("TYPE", "").strip() in ("E", "A")  # Error or Abort
         ]
 
-        # ── VALIDATE (dry run): never persist — roll back and report ──
-        if mode == "validate":
+        # ── VALIDATE / SIMULATE (dry runs): never persist — roll back and report ──
+        if mode in ("validate", "simulate"):
             try:
                 sap.call("BAPI_TRANSACTION_ROLLBACK")
             except Exception:
@@ -368,7 +371,8 @@ def post_invoice_to_sap(
                 "validation": True,
                 "invoice_doc_number": "",
                 "fiscal_year": "",
-                "message": "; ".join(error_texts) if errors else "SAP validation passed — no errors.",
+                "message": "; ".join(error_texts) if errors else (
+                    "SAP would post this invoice: no errors." if mode == "simulate" else "SAP validation passed — no errors."),
                 "return_messages": return_messages,
             }
 

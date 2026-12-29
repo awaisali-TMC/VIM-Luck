@@ -1478,7 +1478,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
       {/* Client 2026-11-27, point 4: the entry before parking (not once it is in SAP) */}
       {!editing && !isFV60 && invoice.matched_po_id && !invoice.sap_document_number && (
-        <EntryPreviewCard invoice={invoice} lineItemIds={selectedLineIdArray()} />
+        <EntryPreviewCard invoice={invoice} lineItemIds={selectedLineIdArray()} onChecked={refetch} />
       )}
 
       {/* Credit/Debit Note Info */}

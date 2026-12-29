@@ -120,6 +120,39 @@ def run(client):
            client.get(f"/api/invoices/{bad}").json()["status"] == "validated")
 
 
+def run_simulate(client):
+    print("\nCHECK IN SAP (posting BAPI with BKTXT = VALIDATE, rolled back)")
+    i = invoice(client, "4500009001", [{"description": "Split AC Unit 1.5 Ton Inverter", "quantity": 20, "unit": "ST",
+                                        "unit_price": 185000, "amount": 3700000}], tax=666000)
+    client.put(f"/api/invoices/{i}", json={"sap_tax_code": "2I"})
+
+    def sim():
+        _calls.clear()
+        return client.post(f"/api/sap/invoices/{i}/post", json={"mode": "simulate", "tax_code": "2I", "layout": "goods",
+                                                               "posting_date": "20260312"})
+    settings.SAP_SIMULATE_ENABLED = False
+    r = sim()
+    expect(f"off until ABAP's VALIDATE check is live -> 409 (got {r.status_code})",
+           r.status_code == 409 and "VALIDATE" in r.text and "BAPI_INCOMINGINVOICE_CREATE1" not in _calls, r.text[:150])
+    expect("the preview says the check is not available", preview(client, i).json()["sap_check_available"] is False)
+    settings.SAP_SIMULATE_ENABLED = True
+    try:
+        expect("...and that it is once switched on", preview(client, i).json()["sap_check_available"] is True)
+        before = fake._store().execute("SELECT count(*) AS n FROM RBKP").fetchone()["n"]
+        r = sim()
+        expect(f"SAP's answer (got {r.status_code})", r.status_code == 200 and r.json()["ok"] is True, r.text[:200])
+        expect("the posting BAPI ran, then was rolled back",
+               "BAPI_INCOMINGINVOICE_CREATE1" in _calls and "BAPI_TRANSACTION_ROLLBACK" in _calls
+               and "BAPI_TRANSACTION_COMMIT" not in _calls, _calls)
+        expect("nothing is left in SAP", fake._store().execute("SELECT count(*) AS n FROM RBKP").fetchone()["n"] == before)
+        d = client.get(f"/api/invoices/{i}").json()
+        expect("the invoice is unchanged, SAP's answer is on its SAP Messages",
+               d["status"] == "validated" and not d.get("sap_document_number")
+               and (d.get("sap_messages") or [{}])[0].get("action") == "simulate", d.get("sap_messages"))
+    finally:
+        settings.SAP_SIMULATE_ENABLED = False
+
+
 def run_sap_entry(client):
     print("\nPOINT 6: WHAT SAP RECORDED")
     i = invoice(client, "4500009001", [{"description": "Split AC Unit 1.5 Ton Inverter", "quantity": 20, "unit": "ST",
@@ -175,6 +208,7 @@ if __name__ == "__main__":
         id=1, email="admin@tmcltd.com", display_name="Test Admin", password_hash="x", role="admin", is_active=1)
     with TestClient(main.app) as client:
         run(client)
+        run_simulate(client)
         run_sap_entry(client)
     print("\n" + "=" * 60)
     if _failures:

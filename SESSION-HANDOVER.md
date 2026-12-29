@@ -5,6 +5,21 @@ Handover from Claude Code sessions on this machine (`D:\VIM\VIM-Luck`). Read
 what is still open. (`HANDOFF.md` is the separate product feature-status doc.)
 Newest session first; §1–§5 below are from session 1 and are still accurate.
 
+## 2026-12-29 (answer): simulation with CREATE1 + rollback is NOT safe
+
+Lucky's ABAP team: the workflow is **not** rolled back, so `BAPI_INCOMINGINVOICE_CREATE1` + ROLLBACK would start a
+workflow, like the park dry run did. Do not build it that way. Ways left, both for ABAP: (1) the `VALIDATE` marker in
+`BKTXT` that already makes `ZMIR7_PARK` skip the event for the dry run, if it also works for CREATE1; (2) a Z RFC that
+runs MIRO's simulation and returns the accounting lines without saving and without the event. Until then the VIM
+Entry Preview (point 4) is what the user gets.
+
+**Then:** ABAP said they will skip the event when `BKTXT = VALIDATE`. Built **Check in SAP** on the Entry Preview card
+(`mode="simulate"`: CREATE1 with VALIDATE, then ROLLBACK, SAP's messages stored), **off** behind
+`SAP_SIMULATE_ENABLED` (409 while off). Switch it on in the LAN box's `backend/.env` only once ABAP confirms the check is
+live for CREATE1, then test on AUP that **no workflow** appears in `ZMIR7_WF_LOG` and no document stays. The same check
+would also allow `SAP_WF_DRY_RUN_SAFE=true` (the park dry run at submit). Ask FI whether rolled-back posts leave gaps in
+the RE number range. Offline tests pass.
+
 ## 2026-12-29 (later): points 2(b), 4 and 6 of the client email — built, offline only
 
 The user: "jo ho sakta hai wo kar lo, phir sawal ek sath". Built without SAP access (details in CLAUDE.md):
