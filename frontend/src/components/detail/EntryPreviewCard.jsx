@@ -6,7 +6,7 @@ import { SkeletonTable } from "../common/Skeleton";
 
 /**
  * Client 2026-11-27, point 4: look at the invoice's accounting entry before it is
- * parked. VIM builds it from exactly what the park would send (every park check
+ * parked. Shown to users as "Simulate" (client's wish, 2026-12-31). VIM builds it from exactly what the park would send (every park check
  * runs first); it is not SAP's simulation, which needs an SAP-side confirmation.
  *
  * Props: invoice, lineItemIds (selected lines, or null).
@@ -50,13 +50,13 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
 
   return (
     <Card
-      title="Entry Preview"
+      title="Simulate"
       subtitle="Vendor line, PO lines, tax and withholding tax that would go to SAP — before parking"
-      action={<Button size="xs" variant="secondary" onClick={show} disabled={busy}>{busy ? "Building…" : entry ? "Refresh" : "Show the entry"}</Button>}
+      action={<Button size="xs" variant="secondary" onClick={show} disabled={busy}>{busy ? "Simulating…" : entry ? "Simulate again" : "Simulate"}</Button>}
     >
       {error && <div className="bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
       {busy && !entry && <SkeletonTable rows={4} cols={6} />}
-      {!entry && !error && !busy && <div className="text-2xs text-neutral-500">Click "Show the entry" to see what parking would send.</div>}
+      {!entry && !error && !busy && <div className="text-2xs text-neutral-500">Press Simulate to see the entry before you park. Nothing is saved in SAP.</div>}
       {entry && (
         <>
           <div className="text-2xs text-neutral-500 mb-2">

@@ -88,6 +88,6 @@ def build(*, vendor_number: str, vendor_name: str, company_code: str, currency: 
         "withholding_tax": wht, "withholding_tax_total": wht_total,
         "vendor_net_of_wht": round(gross - wht_total, 2) if wht else None,
         "assignment_note": assignment_note,
-        "note": ("VIM's preview of what is sent to SAP, not SAP's simulation: SAP decides the final GL accounts "
+        "note": ("Built by VIM from what is sent to SAP. SAP decides the final GL accounts "
                  "(GR/IR clearing, price differences) when it posts. Withholding tax is VIM's estimate."),
     }

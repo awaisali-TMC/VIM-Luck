@@ -1540,8 +1540,8 @@ async def post_invoice_to_sap_endpoint(
         raise HTTPException(
             status_code=400,
             detail={
-                "draft": "Press Validate first. After that you can see the entry and park the invoice.",
-                "pending_processing": "Press Validate first. After that you can see the entry and park the invoice.",
+                "draft": "Press Validate first. After that you can simulate and park the invoice.",
+                "pending_processing": "Press Validate first. After that you can simulate and park the invoice.",
                 "pending_approval": "The invoice is waiting for approval. It can go to SAP once it is approved.",
                 "rejected": "The invoice was rejected. Correct it and press Validate first.",
                 "exception": "The invoice needs attention. Correct what the warnings say and press Validate first.",
