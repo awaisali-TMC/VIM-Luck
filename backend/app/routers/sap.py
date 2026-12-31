@@ -812,6 +812,15 @@ async def _open_grs_several_pos(db: AsyncSession, inv: Invoice, po, selected: li
     }
 
 
+def _wht_estimate(r: dict, net: float, sales_tax: float) -> float | None:
+    """Display estimate of one vendor WHT type (SAP calculates the real amount)."""
+    portion = r["portion"] if r["portion"] is not None else 100.0
+    amount = {"net": net, "sales_tax": sales_tax}.get(r["base_kind"])
+    if r["rate"] is None or amount is None:
+        return None
+    return round(amount * portion / 100.0 * r["rate"] / 100.0, 2)
+
+
 async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, company_code, currency, posting_date,
                          items, tax_by_code, tax_amount, gross, calc_tax) -> dict:
     """The accounting entry VIM is about to send (point 4 of the client's email)."""
@@ -831,7 +840,8 @@ async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, compa
         w = await get_invoice_wht(invoice.id, db)
         picked = {(x["wht_type"], x.get("wht_code")) for x in (w.get("override") or [])}
         wht = [{"wht_type": x["wht_type"], "wht_code": x.get("wht_code"), "name": x.get("name"), "rate": x.get("rate"),
-                "estimate": x.get("estimate")}
+                # On the net and tax of this entry, not the ones printed on the invoice.
+                "estimate": _wht_estimate(x, round(gross - tax_amount, 2), tax_amount)}
                for x in w.get("vendor_wht", []) if not picked or (x["wht_type"], x.get("wht_code")) in picked]
     except Exception as exc:  # the WHT card shows the reason
         logger.warning("WHT not read for invoice %s preview: %s", invoice.id, exc)
@@ -971,6 +981,13 @@ async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db)):
     override = json.loads(inv.sap_wht) if inv.sap_wht else None
     base = float(inv.subtotal_amount or 0) or max(float(inv.total_amount or 0) - float(inv.tax_amount or 0), 0.0)
     sales_tax = float(inv.tax_amount or inv.gst_amount or 0)
+    if inv.sap_calc_tax and inv.sap_layout != "delivery":
+        # "Calculate Tax": SAP works the tax out from the tax code, so WHT on the
+        # sales tax is a share of that, not of the tax printed on the invoice.
+        from app.services.sap_po_service import tax_rate_for_code
+        rate = await asyncio.to_thread(tax_rate_for_code, inv.sap_company_code or "", inv.sap_tax_code or "")
+        if rate is not None:
+            sales_tax = round(base * rate / 100.0, 2)
     resp = {"vendor_number": None, "company_code": None, "vendor_wht": [], "override": override,
             "not_subject": [], "base": round(base, 2), "sales_tax": round(sales_tax, 2), "message": None}
     po = None
@@ -1005,11 +1022,8 @@ async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db)):
         reason = " ".join(f"{type(exc).__name__}: {exc}".split())[:300]
         raise HTTPException(status_code=502, detail=f"Could not read the vendor's withholding tax from SAP — {reason}")
     for r in rows:
-        portion = r["portion"] if r["portion"] is not None else 100.0
         r["base_kind"] = wht_base_kind(r["name"])
-        amount = {"net": base, "sales_tax": sales_tax}.get(r["base_kind"])
-        r["estimate"] = (round(amount * portion / 100.0 * r["rate"] / 100.0, 2)
-                         if r["rate"] is not None and amount is not None else None)
+        r["estimate"] = _wht_estimate(r, base, sales_tax)
     if override:
         bp = {r["wht_type"]: r for r in rows if r["subject"]}
         for o in override:

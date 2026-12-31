@@ -93,6 +93,21 @@ def run(client):
     expect("stock items: says there is no account assignment", "GR/IR" in (e.get("assignment_note") or ""), e)
     expect("the WHT estimate of the vendor's BP types", sorted(w["wht_type"] for w in e["withholding_tax"]) == ["K1", "VG", "VN"]
            and e["vendor_net_of_wht"] == round(4366000 - e["withholding_tax_total"], 2), e["withholding_tax"])
+    est = {w["wht_type"]: w["estimate"] for w in e["withholding_tax"]}
+    expect("WHT on the net (VG 4%) and on the invoice's sales tax (K1 80%)",
+           est["VG"] == 148000.0 and est["K1"] == 532800.0, est)
+
+    # Calculate Tax: the invoice prints less tax than its code's 18%.
+    c = invoice(client, "4500009001", [{"description": "Split AC Unit 1.5 Ton Inverter", "quantity": 20, "unit": "ST",
+                                        "unit_price": 185000, "amount": 3700000}], tax=300000)
+    client.put(f"/api/invoices/{c}", json={"sap_tax_code": "2I", "sap_calc_tax": True})
+    est = {w["wht_type"]: w["estimate"] for w in (preview(client, c).json().get("preview") or {}).get("withholding_tax", [])}
+    expect("Calculate Tax: sales-tax WHT is on SAP's 666,000, not the printed 300,000", est.get("K1") == 532800.0, est)
+    card = client.get(f"/api/sap/invoices/{c}/wht").json()
+    expect("...and the WHT card says the same", card["sales_tax"] == 666000.0
+           and {w["wht_type"]: w["estimate"] for w in card["vendor_wht"]}["K1"] == 532800.0, card)
+    client.delete(f"/api/invoices/{c}")
+
     d = client.get(f"/api/invoices/{i}").json()
     expect("nothing changed on the invoice", d["status"] == "validated" and not d.get("sap_document_number"), d["status"])
 
