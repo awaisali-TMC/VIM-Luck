@@ -19,8 +19,17 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   not), read from the code names, and "Use suggestion" fills the ticks (`services/wht_suggest.py`). To confirm with
   FI/client: VI 4.5% or FB 5.5%; when K1 80% applies; a vendor active for only one of the two taxes (now: user decides);
   and that SAP drops an unticked type (WITHTAXDATA has never been checked on AUP).
-- **Points 1 and 5:** run `python3 backend/sap_email_points.py 53001052 <other vendors>` on LAN (read-only). It shows where
-  the vendors' NTN is, which archive FMs are remote-enabled, and whether BUS2081 / BUS2012 have a document type.
+- **Points 1 and 5, `sap_email_points.py` on AUP (31 Dec):** LFA1 STCD1..5 and STCEG are empty for 53001052, 53000457 and
+  all 500 vendors sampled, so the NTN check is always "unknown" there (never blocks) and `freight_party()` finds no
+  vendor by NTN. The NTN is probably in the BP tax numbers (`DFKKBPTAXNUM`), which TMC_VIM may not read; TFDIR and TOAOM
+  are refused too. Next: Basis access, see one vendor in transaction BP (Identification, Tax Numbers), then make
+  `_fetch_vendor_master` and `vendors_by_ntn` read DFKKBPTAXNUM.
+- **Second run, after Basis gave access:** DFKKBPTAXNUM has no row under the vendor's number either (the BP number may
+  differ). Point 5: ARCHIVOBJECT_CREATE_TABLE is not remote-enabled, but SO_DOCUMENT_INSERT_API1 +
+  BINARY_RELATION_CREATE_COMMIT are, so VIM can put the scan in the attachment list (GOS) of MIR4 (BUS2081) and ME23N
+  (BUS2012) without ABAP. GOS files are stored in SAP's database: ask Basis. The script now also looks up the BP
+  number, BUT0ID, every LFA1 / LFB1 field with 7+ digits, and these FMs' parameters.
+- ABAP asked who parked: RBKP-BKTXT(8) = PERNR (USNAM is always TMC_VIM).
 - `6658bb6`: WHT estimates on the sales tax (V1) use SAP's calculated tax when Calculate Tax is on.
 - That vendor's BP has 9 WHT types for goods and services, filer and non-filer; all apply unless unticked (point 3).
 - Offered, not decided: let one ticked GR be billed partly (now ticked GRs must equal the billed quantity).
