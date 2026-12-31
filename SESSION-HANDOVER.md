@@ -34,7 +34,16 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **Fourth run (31 Dec):** BUT0ID, CVI_VEND_LINK and BUT000 are readable now. RFC_READ_TABLE cuts the partner GUID to half,
   so the script now finds the BP by number or name and lists BUT0ID's ID types. S_RFC for the scan FMs: reported as given,
   not tried yet.
-- **Point 5 built, off** (`SAP_ATTACH_SCAN=false`, `services/sap_attach.py`, `test_sap_attach.py`). To turn on: Basis agrees
+- **Point 5 works on AUP (31 Dec, first try):** invoice 60's scan was attached to 5105660701/2027 and PO 1010026689
+  (`SAP_ATTACH_SCAN=true` on LAN, so every park now sends its scan). Still to see: the PDF opens in MIR4 / ME23N; Basis
+  has not yet said that PDFs in SAP's database are fine (if not, set it to false).
+- **TMC_VIM can now read** RSEG, BKPF, BSEG, WITH_ITEM, EKBZ, T100, EKKN, LFB1, BUT000, BUT0ID, CVI_VEND_LINK, TFDIR, TOAOM.
+  Still unproven: `ZINI_VERIFY`, and `ztmc_login` from the LAN box.
+- **Point 1:** the BP number equals the vendor number; neither vendor has an NTN in LFA1, DFKKBPTAXNUM or BUT0ID (its HCM001 /
+  HCM012 rows are HR types, not NTNs). 53001052 is Hamza Trading, NTN 1328862-8 on the invoice: FI must say where it is.
+- LAN: VIM now runs detached (`setsid nohup ./start-lan.sh > ~/vim-lan.log`); a backend change needs a restart
+  (`fuser -k 8000/tcp 5173/tcp` first). Before that an old backend kept running after a pull.
+- **Point 5 built, off by default** (`SAP_ATTACH_SCAN=false`, `services/sap_attach.py`, `test_sap_attach.py`). To turn on: Basis agrees
   to PDFs in SAP's database and gives S_RFC on the three FMs; on LAN check `sap_dd03l.py --fm SO_DOCUMENT_INSERT_API1`,
   set the flag in `backend/.env`, restart, park a test invoice, open it in MIR4 and the PO in ME23N.
 - ABAP asked who parked: RBKP-BKTXT(8) = PERNR (USNAM is always TMC_VIM).
