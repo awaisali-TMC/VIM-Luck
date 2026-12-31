@@ -263,6 +263,33 @@ def test_gr_and_sap(client):
     expect("same GRs, another amount -> not a duplicate", _dups(client, other).get("is_duplicate") is False)
     sql("UPDATE invoices SET is_deleted = 1 WHERE id IN (?, ?)", second, other)
 
+    print("\nSAME NUMBER, DIFFERENT GOODS RECEIPT (client 2026-12-31: a warning)")
+    number = client.get(f"/api/invoices/{first}").json()["invoice_number"]
+    resend = _save(client, number)
+    _match(client, resend, po_id)
+    client.put(f"/api/invoices/{resend}/parking-grs", json={"gr_keys": []})
+    d = _dups(client, resend)
+    expect("nothing ticked -> still blocked, and told to tick its receipts", d.get("is_duplicate") is True
+           and d["duplicate_matches"][0]["gr_unknown"] == "this", d)
+    sql("UPDATE invoices SET status = 'pending_processing', parking_gr_refs = ? WHERE id = ?", '["2026/5000009001/0001"]', resend)
+    expect("one shared receipt -> blocked", _dups(client, resend).get("is_duplicate") is True
+           and _is_dup_block(client.patch(f"/api/invoices/{resend}/status", json={"status": "validated"})))
+    sql("UPDATE invoices SET parking_gr_refs = ? WHERE id = ?", '["2026/5000009999/0001"]', resend)
+    d = _dups(client, resend)
+    expect("other receipts -> not blocked, a warning naming the earlier one", d.get("is_duplicate") is False
+           and [m["id"] for m in d["different_gr_matches"]] == [first]
+           and "5000009001" in d["different_gr_matches"][0]["their_grs"] and not d["exact_matches"], d)
+    s = client.get(f"/api/sap/invoices/{resend}/sap-duplicates").json()
+    expect("the same for SAP's document", s["docs"] == [] and len(s["warnings"]) == 1, s)
+    r = client.patch(f"/api/invoices/{resend}/status", json={"status": "validated"})
+    expect(f"Validate goes through (got {r.status_code})", r.status_code == 200, r.text[:200])
+    sql("UPDATE invoices SET parking_gr_refs = NULL WHERE id = ?", first)
+    expect("the earlier one's receipts are read from its SAP document when VIM has none",
+           _dups(client, resend).get("is_duplicate") is False)
+    sql("UPDATE invoices SET parking_gr_refs = NULL, sap_document_number = NULL WHERE id = ?", first)
+    expect("...and unknown receipts keep it blocked", _dups(client, resend).get("is_duplicate") is True)
+    sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", resend)
+
     print("\nIN SAP ITSELF")
     number = client.get(f"/api/invoices/{first}").json()["invoice_number"]
     sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", first)     # VIM forgets it; SAP still has it

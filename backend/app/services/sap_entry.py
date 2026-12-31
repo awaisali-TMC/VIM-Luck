@@ -61,6 +61,22 @@ def document_pos(document: str, year: str) -> list[str]:
     return list(dict.fromkeys(r["EBELN"] for r in found if r["EBELN"]))
 
 
+def document_grs(document: str, year: str) -> list[str]:
+    """The goods receipts an invoice document bills in SAP, as "year/number/item". Raises when unreadable."""
+    from app.services.sap_invoice_post import _get_connector
+    sap = _get_connector()
+    sap.connect()
+    try:
+        return gr_keys_of(sap, (document or "").strip().zfill(10), (year or "").strip())
+    finally:
+        sap.disconnect()
+
+
+def gr_keys_of(sap, doc: str, year: str) -> list[str]:
+    rows = _read(sap, "RSEG", [f"BELNR = '{doc}' ", f"AND GJAHR = '{year}' "], ["LFGJA", "LFBNR", "LFPOS"])
+    return [f"{r['LFGJA']}/{r['LFBNR']}/{r['LFPOS']}" for r in rows if r["LFBNR"].strip("0")]
+
+
 def read_entry(document: str, year: str, company_code: str) -> dict:
     from app.services.sap_invoice_post import _get_connector
     doc = (document or "").strip().zfill(10)

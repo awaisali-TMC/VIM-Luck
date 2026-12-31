@@ -25,6 +25,9 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **Client: "duplicate check not done" (31 Dec).** Both rules existed, but SAP was only checked at the park. Now the page flags
   "Already in SAP" and Validate / approval are refused too; documents deleted in SAP (RBSTAT 2) no longer count. On AUP seen:
   same vendor + number (VIM: invoice 69 vs #54; SAP: 1126). Still to test there: same GR + same amount.
+- **Client's decision (31 Dec), changes rule (a):** same vendor + same number on a *different* GR = allowed with a warning; same
+  number + same GR = block; other number + same GR + same amount = block. Nothing ticked = still blocked (the page says to
+  tick). Not tried on AUP: SAP's own duplicate check may still refuse a second document with the same reference.
 - **Point 1, NTN found (31 Dec):** it is in transaction BP, tab Additional Data (TaXPayer_NTN; 53000457 = 1363707-0), with
   TaxPayer_CNIC, TaxPayer_Status (Filer / Non Filer), Title, Supplier Type. Screen program SAPLFS_BP_BDT_ADDITIONAL_DATA; labels
   in TPZ18T. The table is not known yet (likely BP3100; user checks it in SE16N) and TMC_VIM may read none of the BP* tables:

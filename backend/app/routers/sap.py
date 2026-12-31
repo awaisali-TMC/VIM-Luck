@@ -2081,7 +2081,7 @@ async def post_invoice_to_sap_endpoint(
     gr_dups = await find_gr_amount_duplicates(db, invoice, gr_selection)
     if gr_dups:
         raise HTTPException(status_code=409, detail=duplicate_block_message(gr_dups))
-    from app.services.sap_duplicates import find_in_sap, sap_block_message
+    from app.services.sap_duplicates import find_in_sap, sap_block_message, sap_warning_message
     try:
         sap_dups = [] if not settings.SAP_DUPLICATE_CHECK else await asyncio.to_thread(
             find_in_sap, vendor_number, invoice.invoice_number or "", company_code, gr_selection, gross_amount,
@@ -2093,6 +2093,10 @@ async def post_invoice_to_sap_endpoint(
         sap_messages.record(invoice, "duplicate", [{"TYPE": "W", "MESSAGE": read_problem(
             "The duplicate check in SAP (existing documents of this invoice)", "RBKP / RSEG", exc)}])
         await db.commit()
+    other_gr = [d for d in sap_dups if d.get("warn")]
+    sap_dups = [d for d in sap_dups if not d.get("warn")]
+    if other_gr and not sap_dups and req.mode in ("park", "change"):
+        sap_messages.record(invoice, "duplicate", [{"TYPE": "W", "MESSAGE": sap_warning_message(other_gr)}])
     if sap_dups:
         msg = sap_block_message(sap_dups)
         sap_messages.record(invoice, "duplicate", [{"TYPE": "E", "MESSAGE": msg}])

@@ -41,6 +41,15 @@ export default function SAPDuplicateCard({ invoiceId, refreshKey, onResult }) {
       </div>
     );
   }
+  if (data.warnings?.length) {
+    return (
+      <div className="bg-warning-bg border border-warning-base rounded-md px-4 py-3 text-xs text-warning-dark">
+        <strong>⚠️ SAP has this invoice number on another goods receipt:</strong>{" "}
+        {data.warnings.map((d) => `${d.document}/${d.year} (${d.status})`).join(", ")}.
+        You can go on; check it is not the same bill.
+      </div>
+    );
+  }
   if (data.problem) {
     return <div className="bg-warning-bg border border-warning-base rounded-md px-4 py-2 text-2xs text-warning-dark">{data.problem}</div>;
   }
