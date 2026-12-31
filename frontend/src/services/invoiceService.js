@@ -115,7 +115,7 @@ export async function addInvoiceLineItem(invoiceId) {
 }
 
 export async function setInvoiceWHT(invoiceId, items) {
-  // Withholding tax for this invoice: [{wht_type, wht_code}]; [] = vendor BP defaults.
+  // Withholding tax for this invoice: [{wht_type, wht_code}]; [] = none applies.
   const response = await api.put(`/api/invoices/${invoiceId}/wht`, { items });
   return response.data;
 }

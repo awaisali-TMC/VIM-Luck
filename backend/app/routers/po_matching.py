@@ -220,6 +220,7 @@ async def _match(invoice_id: int, req: TriggerMatchRequest, db: AsyncSession, pr
         if invoice.matched_po_id != req.po_id:
             invoice.parking_gr_refs = None
             invoice.sap_delivery = None
+            invoice.sap_wht = None         # another PO: other vendor or goods/service
             invoice.extra_po_ids = None
         # Update convenience fields on invoice
         invoice.matched_po_id = req.po_id

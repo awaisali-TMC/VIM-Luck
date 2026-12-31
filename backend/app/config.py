@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     # Client 2026-11-27, point 2(b): an earlier invoice billing the same goods receipt for the
     # same amount is a duplicate; and SAP's own invoice documents (RBKP/RSEG) are checked too.
     DUPLICATE_GR_AMOUNT_CHECK: bool = True
+    # SAP does not withhold unless the codes are sent (seen on AUP 2026-12-31), so an
+    # invoice whose vendor has WHT types is not parked until the user has chosen them.
+    WHT_CHOICE_REQUIRED: bool = True
     SAP_DUPLICATE_CHECK: bool = True
     # HEADER_TXT (BKTXT) sent by the dry run (validate = park + rollback). Lucky's
     # ABAP team (2026-11-20): when BKTXT says this, ZMIR7_PARK raises no workflow

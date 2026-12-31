@@ -32,6 +32,7 @@ from app.config import settings  # noqa: E402
 
 settings.DEBUG = True
 settings.SAP_MODE = "fake"
+settings.WHT_CHOICE_REQUIRED = False      # has its own test (test_sap_workflow.py)
 settings.SAP_ENABLED = True
 settings.SAP_FAKE_DB_PATH = ""
 

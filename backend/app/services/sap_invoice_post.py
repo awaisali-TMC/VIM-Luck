@@ -81,7 +81,7 @@ def _change_parked(sap, doc_number: str, fiscal_year: str, header_data: dict,
             "HEADERDATA_CHANGE": header_change,
             "HEADERDATA_CHANGEX": {k: "X" for k in header_change},
             # 'X' = the table sent REPLACES the document's table
-            "TABLE_CHANGE": {"ITEMDATA": "X", "TAXDATA": "X", **({"WITHTAXDATA": "X"} if withtax_rows else {})},
+            "TABLE_CHANGE": {"ITEMDATA": "X", "TAXDATA": "X", **({"WITHTAXDATA": "X"} if withtax_rows is not None else {})},
         },
         input_tables={"ITEMDATA": item_rows, "TAXDATA": tax_rows,
                       **({"WITHTAXDATA": withtax_rows} if withtax_rows else {})},
@@ -322,11 +322,11 @@ def post_invoice_to_sap(
 
         if mode == "change":
             return _change_parked(sap, change_doc_number, change_fiscal_year, header_data,
-                                  item_data_rows, tax_data_rows, company_code, withtax_rows or [])
+                                  item_data_rows, tax_data_rows, company_code, withtax_rows)
 
-        # WITHTAXDATA (observation G): only when the invoice overrides the vendor's
-        # BP WHT; WI_TAX_TYPE / WI_TAX_CODE confirmed on AUP. SAP derives base
-        # and amount from them.
+        # WITHTAXDATA (observation G): the types chosen on the invoice; without it SAP
+        # withholds nothing. WI_TAX_TYPE / WI_TAX_CODE confirmed on AUP; that SAP
+        # derives base and amount from them is not confirmed yet.
         input_tables = {"ITEMDATA": item_data_rows, "TAXDATA": tax_data_rows}
         if withtax_rows:
             input_tables["WITHTAXDATA"] = withtax_rows

@@ -52,7 +52,8 @@ def account_assignments(po_items: list[tuple[str, int]]) -> dict[tuple[str, int]
 def build(*, vendor_number: str, vendor_name: str, company_code: str, currency: str, reference: str,
           document_date: str, posting_date: str, items: list[dict], default_po: str, tax_by_code: dict,
           tax_amount: float, gross: float, calc_tax: bool, wht: list[dict], assignments: dict | None,
-          assignment_note: str | None) -> dict:
+          assignment_note: str | None,
+          wht_note: str | None = None) -> dict:
     lines = [{"side": "credit", "account": f"Vendor {vendor_number.lstrip('0')}", "text": vendor_name,
               "amount": round(gross, 2)}]
     for li in items:
@@ -85,7 +86,7 @@ def build(*, vendor_number: str, vendor_name: str, company_code: str, currency: 
         "vendor": {"number": vendor_number, "name": vendor_name}, "company_code": company_code,
         "currency": currency, "reference": reference, "document_date": document_date, "posting_date": posting_date,
         "lines": lines, "debit": debit, "credit": credit, "balanced": abs(debit - credit) <= 0.01,
-        "withholding_tax": wht, "withholding_tax_total": wht_total,
+        "withholding_tax_note": wht_note, "withholding_tax": wht, "withholding_tax_total": wht_total,
         "vendor_net_of_wht": round(gross - wht_total, 2) if wht else None,
         "assignment_note": assignment_note,
         "note": ("Built by VIM from what is sent to SAP. SAP decides the final GL accounts "

@@ -815,7 +815,7 @@ async def _open_grs_several_pos(db: AsyncSession, inv: Invoice, po, selected: li
 def _wht_estimate(r: dict, net: float, sales_tax: float) -> float | None:
     """Display estimate of one vendor WHT type (SAP calculates the real amount)."""
     portion = r["portion"] if r["portion"] is not None else 100.0
-    amount = {"net": net, "sales_tax": sales_tax}.get(r["base_kind"])
+    amount = {"net": net, "sales_tax": sales_tax, "gross": net + sales_tax}.get(r["base_kind"])
     if r["rate"] is None or amount is None:
         return None
     return round(amount * portion / 100.0 * r["rate"] / 100.0, 2)
@@ -835,22 +835,27 @@ async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, compa
         logger.warning("EKKN not read for invoice %s preview: %s", invoice.id, exc)
     if not note and not assignments:
         note = "The PO items have no account assignment in SAP (stock items): SAP posts them to GR/IR clearing."
-    wht = []
+    wht, wht_note = [], None
     try:
         w = await get_invoice_wht(invoice.id, db)
-        picked = {(x["wht_type"], x.get("wht_code")) for x in (w.get("override") or [])}
+        if w.get("vendor_wht") and w.get("override") is None:
+            wht_note = "Not chosen yet. Choose it in the Withholding Tax card."
+        elif w.get("vendor_wht") and not w["override"]:
+            wht_note = "None applies to this invoice (chosen in the Withholding Tax card)."
+        picked = {(x["wht_type"], x.get("wht_code") or x["wht_type"]) for x in (w.get("override") or [])}
         wht = [{"wht_type": x["wht_type"], "wht_code": x.get("wht_code"), "name": x.get("name"), "rate": x.get("rate"),
                 # On the net and tax of this entry, not the ones printed on the invoice.
                 "estimate": _wht_estimate(x, round(gross - tax_amount, 2), tax_amount)}
-               for x in w.get("vendor_wht", []) if not picked or (x["wht_type"], x.get("wht_code")) in picked]
+               for x in w.get("vendor_wht", []) if (x["wht_type"], x.get("wht_code") or x["wht_type"]) in picked]
     except Exception as exc:  # the WHT card shows the reason
+        wht_note = "The vendor's withholding tax could not be read from SAP."
         logger.warning("WHT not read for invoice %s preview: %s", invoice.id, exc)
     name = (sap_po.get("vendor_name") or po.vendor_name or "") if not diff_inv else (invoice.supplier_name or "")
     return {"ok": True, "sap_check_available": settings.SAP_SIMULATE_ENABLED, "preview": entry_preview.build(
         vendor_number=vendor_number, vendor_name=name, company_code=company_code, currency=currency,
         reference=invoice.invoice_number or "", document_date=invoice.invoice_date or "", posting_date=posting_date or "",
         items=items, default_po=po.po_number, tax_by_code=dict(tax_by_code), tax_amount=tax_amount, gross=gross,
-        calc_tax=calc_tax, wht=wht, assignments=assignments, assignment_note=note)}
+        calc_tax=calc_tax, wht=wht, wht_note=wht_note, assignments=assignments, assignment_note=note)}
 
 
 def _other_vendor(cost_vendor: str, vendor_number: str | None) -> bool:
@@ -1072,7 +1077,8 @@ async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db), s
         if rate is not None:
             sales_tax = round(base * rate / 100.0, 2)
     resp = {"vendor_number": None, "company_code": None, "vendor_wht": [], "override": override,
-            "not_subject": [], "base": round(base, 2), "sales_tax": round(sales_tax, 2), "message": None}
+            "not_subject": [], "base": round(base, 2), "sales_tax": round(sales_tax, 2),
+            "gross": round(base + sales_tax, 2), "message": None}
     po = None
     if inv.matched_po_id:
         po = (await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == inv.matched_po_id))).scalar_one_or_none()
@@ -1981,15 +1987,24 @@ async def post_invoice_to_sap_endpoint(
     # ── Observation G: an invoice may only carry WHT types its vendor has in
     # its BP and is subject to (LFBW-WT_SUBJCT). Re-checked here because the BP
     # may have changed since the choice was saved.
-    chosen_wht = json.loads(invoice.sap_wht) if invoice.sap_wht else []
-    if chosen_wht:
+    # SAP withholds nothing unless the codes are sent: its document from VIM
+    # (5100000100/2027) had the BP's types with empty codes and zero amounts. So a
+    # vendor with WHT types needs the user's choice ("none applies" is one).
+    chosen_wht = json.loads(invoice.sap_wht) if invoice.sap_wht else None
+    must_choose = (chosen_wht is None and settings.WHT_CHOICE_REQUIRED
+                   and req.mode in ("validate", "park", "post", "change"))
+    if chosen_wht or must_choose:
         from app.services.sap_po_service import fetch_vendor_wht
         try:
             bp_types = {w["wht_type"] for w in fetch_vendor_wht(vendor_number, company_code) if w["subject"]}
         except Exception:
             logger.exception("Vendor WHT read failed for %s/%s", vendor_number, company_code)
             raise HTTPException(status_code=502, detail="Could not read the vendor's withholding tax from SAP.")
-        foreign = sorted({w["wht_type"] for w in chosen_wht} - bp_types)
+        if must_choose and bp_types:
+            raise HTTPException(status_code=422, detail=(
+                "Choose the withholding tax first: open the Withholding Tax card, tick what applies to this "
+                "invoice and press Save. SAP deducts only what is ticked."))
+        foreign = sorted({w["wht_type"] for w in chosen_wht or []} - bp_types)
         if foreign:
             raise HTTPException(status_code=422, detail=(
                 f"Withholding tax type(s) {', '.join(foreign)} are not maintained as subject in vendor {vendor_number}'s BP "
@@ -2175,10 +2190,11 @@ async def post_invoice_to_sap_endpoint(
             # The MIR7 workflow authenticates the initiator via USERI/PWDI, so it
             # needs this user's SAP password (decrypted from the stored token).
             initiator_sap_pwd=decrypt_sap_password(user.sap_password_enc),
-            # Observation G: the WHT chosen on the invoice; none = SAP applies
-            # the vendor's BP defaults itself.
-            withtax_rows=[{"WI_TAX_TYPE": w["wht_type"], "WI_TAX_CODE": w["wht_code"]}
-                          for w in (json.loads(invoice.sap_wht) if invoice.sap_wht else [])],
+            # Observation G: the WHT chosen on the invoice (SAP adds none itself).
+            # Where the BP names no code, Lucky's only code of that type is the type.
+            withtax_rows=(None if chosen_wht is None else
+                          [{"WI_TAX_TYPE": w["wht_type"], "WI_TAX_CODE": w["wht_code"] or w["wht_type"]}
+                           for w in chosen_wht]),
             tax_rows=sorted(tax_by_code.items()) if delivery_items else None,
             calc_tax=calc_tax,
             diff_inv=diff_inv,

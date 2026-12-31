@@ -40,6 +40,7 @@ settings.SAP_FAKE_DB_PATH = ""
 # These tests park the same GRs and amounts again and again; the duplicate rules on
 # GR + amount have their own test (test_duplicate_check.py).
 settings.DUPLICATE_GR_AMOUNT_CHECK = False
+settings.WHT_CHOICE_REQUIRED = False      # test_wht turns it on
 settings.SAP_DUPLICATE_CHECK = False
 settings.SAP_WORKFLOW_ENABLED = False
 settings.SAP_WF_EVENT = ""
@@ -950,7 +951,7 @@ def test_wht(client):
     expect("base read from the name: S.Tax / supply / income tax / unclear",
            {c: kinds[c] for c in ("V7", "K1", "V1", "W1", "V8", "V3", "VI", "PL", "K5")}
            == {"V7": "sales_tax", "K1": "sales_tax", "V1": "sales_tax", "W1": "sales_tax", "V8": "sales_tax",
-               "V3": "net", "VI": "net", "PL": None, "K5": None}, kinds)
+               "V3": "net", "VI": "gross", "PL": None, "K5": None}, kinds)
     vg = next((w for w in body.get("vendor_wht", []) if w["wht_type"] == "VG"), {})
     expect("named from Lucky's WHT list, with an estimate", "goods" in (vg.get("name") or "").lower()
            and vg.get("estimate") == round(3700000 * 0.04, 2), vg)
@@ -1000,10 +1001,18 @@ def test_wht(client):
            and ws.is_service_item("", "9") and ws.is_service_item("", "D") and not ws.is_service_item("0401", "0"))
     expect("the service PO is read as a service", set(ws.read_item_kinds("4700009001").values()) == {"service"})
 
+    # SAP deducts nothing by itself, so the choice is required before parking.
+    settings.WHT_CHOICE_REQUIRED = True
     p = _park(client, inv)
-    kw = next(k for n, k in _calls if n == "BAPI_INCOMINGINVOICE_PARK")
-    expect("no override -> no WITHTAXDATA (SAP uses the BP)", p.status_code == 200
-           and "WITHTAXDATA" not in kw["input_tables"], list(kw["input_tables"]))
+    expect(f"WHT not chosen -> park refused (got {p.status_code})", p.status_code == 422
+           and "withholding tax first" in p.text, p.text[:200])
+    expect("...and nothing parked (WHT)", "BAPI_INCOMINGINVOICE_PARK" not in _names(), _names())
+    client.put(f"/api/invoices/{inv}/wht", json={"items": []})
+    expect("'none applies' is a choice", _detail(client, inv).get("sap_wht") == [])
+    p = _park(client, inv)
+    kw = next((k for n, k in _calls if n == "BAPI_INCOMINGINVOICE_PARK"), {"input_tables": {"WITHTAXDATA": 0}})
+    expect("none applies -> parked without WITHTAXDATA", p.status_code == 200
+           and "WITHTAXDATA" not in kw["input_tables"], p.text[:200])
 
     inv2 = _new_invoice(client)
     s = client.put(f"/api/invoices/{inv2}/wht", json={"items": [{"wht_type": "vh", "wht_code": "vh"}]})
@@ -1025,6 +1034,7 @@ def test_wht(client):
     expect("one of the BP's own types -> WITHTAXDATA sent", p.status_code == 200
            and kw["input_tables"].get("WITHTAXDATA") == [{"WI_TAX_TYPE": "VN", "WI_TAX_CODE": "VN"}],
            (p.text[:150], kw["input_tables"].get("WITHTAXDATA")))
+    settings.WHT_CHOICE_REQUIRED = False
 
 
 def test_t100_text():

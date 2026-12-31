@@ -120,6 +120,9 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
               </div>
             </div>
           )}
+          {entry.withholding_tax_note && (
+            <div className="mt-3 text-xs"><b>Withholding tax:</b> {entry.withholding_tax_note}</div>
+          )}
           {entry.sap_check_available && (
             <div className="mt-3 border-t border-neutral-100 pt-2">
               <span className="text-2xs text-neutral-500">SAP's own posting checks (nothing is saved in SAP)</span>

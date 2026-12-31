@@ -10,9 +10,9 @@ import { SkeletonTable } from "../common/Skeleton";
  *
  * Shows the vendor's WHT types/codes from its BP in SAP (LFBW, rate from
  * T059Z) with an estimate per type. Only the types the vendor is subject to are
- * listed, all ticked; the user can untick the ones that don't apply to this
- * invoice (Lucky has one code per type), and the rest are then sent as
- * WITHTAXDATA. With every type ticked (= the vendor BP) nothing is sent.
+ * listed. The user ticks what applies to this invoice (or nothing: "none
+ * applies"); the ticked ones are sent as WITHTAXDATA. SAP withholds nothing that
+ * is not sent (seen on AUP), so parking waits for this choice.
  *
  * Each type also says whether it fits this invoice (goods / service, filer /
  * non-filer); "Use suggestion" opens the ticks filled in that way. Nothing is
@@ -66,28 +66,27 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
   const fmt = (n) => (n == null ? "—" : Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 }));
   const cur = invoice?.currency || "PKR";
   const override = data?.override;
-  const rows = override || bpRows;
+  const chosen = override != null;              // [] = the user said none applies
+  const rows = override?.length ? override : bpRows;
 
-  // Starts from this invoice's own choice, else every subject type ticked.
+  // Starts from this invoice's own choice, else nothing ticked.
   const startEdit = () => {
     setGuided(false);
     setDraft(new Set(
-      (override || bpRows).filter((r) => bpRows.some((b) => b.wht_type === r.wht_type)).map((r) => r.wht_type)));
+      (override || []).filter((r) => bpRows.some((b) => b.wht_type === r.wht_type)).map((r) => r.wht_type)));
   };
-  // Types that don't fit are unticked; of a "pick one" group nothing is ticked, the user chooses.
+  // Only what surely applies is ticked; "You decide" and "pick one" are the user's.
   const startSuggested = () => {
     setGuided(true);
-    setDraft(new Set(bpRows.filter((r) => r.fits !== "no" && !r.pick_one?.length).map((r) => r.wht_type)));
+    setDraft(new Set(bpRows.filter((r) => r.fits === "yes" && !r.pick_one?.length).map((r) => r.wht_type)));
   };
   const fitOf = (type) => bpRows.find((b) => b.wht_type === type);
-  const hasSuggestion = bpRows.some((r) => r.fits === "no" || r.pick_one?.length);
+  const hasSuggestion = bpRows.some((r) => ["yes", "no"].includes(r.fits) || r.pick_one?.length);
   const pickGroups = [...new Map(bpRows.filter((r) => r.pick_one?.length).map((r) => [r.pick_one.join(), r.pick_one])).values()];
   const unpicked = guided && draft ? pickGroups.filter((g) => !g.some((t) => draft.has(t))) : [];
   const kindText = data?.supply_kind === "service" ? "a service" : data?.supply_kind === "goods" ? "goods" : "goods or service: not known";
   const filerText = data?.filer === "filer" ? "a filer" : data?.filer === "nonfiler" ? "a non-filer" : "filer status not clear";
-  const allTicked = draft != null && draft.size === bpRows.length;
-  // Everything ticked is exactly the vendor BP, so it is saved as "no override".
-  const draftItems = () => allTicked ? [] : bpRows.filter((r) => draft.has(r.wht_type))
+  const draftItems = () => bpRows.filter((r) => draft.has(r.wht_type))
     .map((r) => ({ wht_type: r.wht_type, wht_code: r.wht_code || r.wht_type }));
   const save = async (items) => {
     setSaving(true);
@@ -114,12 +113,9 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
       action={
         <div className="flex items-center gap-2">
           {editable && !draft && hasSuggestion && (
-            <Button variant="primary" size="xs" onClick={startSuggested}>Use suggestion</Button>
+            <Button variant={chosen ? "secondary" : "primary"} size="xs" onClick={startSuggested}>Use suggestion</Button>
           )}
-          {editable && !draft && bpRows.length > 0 && <Button variant="secondary" size="xs" onClick={startEdit}>Change</Button>}
-          {editable && override && !draft && (
-            <Button variant="ghost" size="xs" onClick={() => save([])} disabled={saving}>Use vendor BP</Button>
-          )}
+          {editable && !draft && bpRows.length > 0 && <Button variant="secondary" size="xs" onClick={startEdit}>{chosen ? "Change" : "Choose"}</Button>}
           <Button variant="ghost" size="xs" onClick={load} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
         </div>
       }
@@ -137,11 +133,19 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
           <span className="text-2xs text-neutral-500"> Suggested from the names of the codes; please confirm.</span>
         </div>
       )}
+      {editable && !draft && !chosen && bpRows.length > 0 && (
+        <div className="mb-2 bg-warning-bg border border-warning-base rounded-md px-3 py-2 text-xs text-warning-dark">
+          <b>Choose what applies to this invoice.</b> SAP deducts only what you tick, and the invoice can't be parked until you choose.
+        </div>
+      )}
+      {!draft && chosen && override.length === 0 && bpRows.length > 0 && (
+        <div className="mb-2 text-xs text-neutral-700"><b>None applies</b> to this invoice: no withholding tax will be deducted.</div>
+      )}
       {rows.length > 0 && !draft && (
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="text-2xs text-neutral-500 uppercase tracking-wider">
-              <th className="text-left py-1.5 px-2">Subject</th>
+              <th className="text-left py-1.5 px-2">Deduct</th>
               <th className="text-left py-1.5 px-2">WHT type</th>
               <th className="text-left py-1.5 px-2">WHT code</th>
               <th className="text-left py-1.5 px-2">Description</th>
@@ -153,7 +157,7 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
             {rows.map((r) => (
               <tr key={`${r.wht_type}/${r.wht_code}`} className="border-t border-neutral-100">
                 <td className="py-1.5 px-2">
-                  <input type="checkbox" checked={r.in_bp !== false} disabled readOnly aria-label={`${r.wht_type} subject`} />
+                  <input type="checkbox" checked={!!override?.length && r.in_bp !== false} disabled readOnly aria-label={`${r.wht_type} deducted`} />
                 </td>
                 <td className="py-1.5 px-2 font-mono">{r.wht_type}</td>
                 <td className="py-1.5 px-2 font-mono">{r.wht_code || "—"}</td>
@@ -165,7 +169,7 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
                 <td className="py-1.5 px-2 text-right">{r.rate == null ? "—" : `${fmt(r.rate)}%`}</td>
                 <td className="py-1.5 px-2 text-right font-mono">
                   {fmt(r.estimate)}
-                  {r.estimate != null && <div className="text-2xs text-neutral-400 font-sans">on {r.base_kind === "sales_tax" ? "sales tax" : "net"}</div>}
+                  {r.estimate != null && <div className="text-2xs text-neutral-400 font-sans">on {{ sales_tax: "sales tax", gross: "total with tax" }[r.base_kind] || "net"}</div>}
                 </td>
               </tr>
             ))}
@@ -175,7 +179,7 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
 
       {draft && (
         <div className="flex flex-col gap-2 text-xs">
-          <div className="text-2xs text-neutral-500">The vendor's subject types are ticked. Untick the ones that don't apply to this invoice.</div>
+          <div className="text-2xs text-neutral-500">Tick what applies to this invoice. Leave everything unticked if none applies.</div>
           {unpicked.map((g) => (
             <div key={g.join()} className="bg-warning-bg border border-warning-base rounded-md px-3 py-2 text-2xs text-warning-dark">
               Tick one of {g.join(" or ")}: only one of them applies. Ask FI if you are not sure.
@@ -201,12 +205,10 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
               <Fits row={r} />
             </label>
           ))}
-          {allTicked && <div className="text-2xs text-neutral-500">All ticked = the vendor BP; nothing is sent to SAP.</div>}
-          {draft.size === 0 && <div className="text-2xs text-danger-dark">Tick at least one, or use the vendor BP.</div>}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="xs" type="button" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button>
-            <Button variant="primary" size="xs" type="button" onClick={() => save(draftItems())} disabled={saving || draft.size === 0 || unpicked.length > 0}>
-              {saving ? "Saving…" : "Save"}
+            <Button variant="primary" size="xs" type="button" onClick={() => save(draftItems())} disabled={saving || unpicked.length > 0}>
+              {saving ? "Saving…" : draft.size === 0 ? "Save: none applies" : "Save"}
             </Button>
           </div>
         </div>
@@ -214,11 +216,8 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
 
       {data && !data.message && (
         <div className="mt-2 text-2xs text-neutral-500">
-          {override
-            ? "Changed for this invoice — sent to SAP (WITHTAXDATA) when parking."
-            : "Vendor BP — nothing is sent; SAP decides from the vendor's BP when parking."}
-          {" "}Only types the vendor is subject to{data.not_subject?.length ? ` (${data.not_subject.length} others hidden)` : ""}.
-          {" "}Estimates per type on net {fmt(data.base)} or sales tax {fmt(data.sales_tax)}: not all may apply, SAP calculates the actual amount.
+          Only types the vendor is subject to{data.not_subject?.length ? ` (${data.not_subject.length} others hidden)` : ""}.
+          {" "}Estimates are on the total with tax {fmt(data.gross)} or the sales tax {fmt(data.sales_tax)}; SAP calculates the actual amount.
           {!editable && <span className="ml-1">(Locked — the invoice is in SAP.)</span>}
         </div>
       )}

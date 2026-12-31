@@ -1148,6 +1148,7 @@ async def update_invoice(
             invoice.latest_po_match_status = None
             invoice.parking_gr_refs = None
             invoice.sap_delivery = None
+            invoice.sap_wht = None
 
         # Remove existing line items
         for existing_li in list(invoice.line_items):
@@ -1335,7 +1336,7 @@ class ParkingSelection(BaseModel):
 
 
 class WhtSelection(BaseModel):
-    # [{wht_type, wht_code}]; [] = back to the vendor's BP defaults
+    # [{wht_type, wht_code}]; [] = none applies to this invoice
     items: list[dict]
 
 
@@ -1376,8 +1377,8 @@ async def set_invoice_wht(
     db: AsyncSession = Depends(get_db),
     principal: Principal = Depends(get_current_principal),
 ):
-    """Observation G: the WHT type/code to park with (overrides the vendor's
-    BP defaults). Empty list = use the BP defaults again."""
+    """Observation G: the WHT type/code to park with, chosen from the vendor's BP.
+    An empty list = the user says none applies; NULL = not chosen yet."""
     result = await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))
     invoice = result.scalar_one_or_none()
     if not invoice:
@@ -1391,9 +1392,9 @@ async def set_invoice_wht(
         wcode = str(it.get("wht_code") or "").strip().upper()
         if wtype:
             items.append({"wht_type": wtype[:2], "wht_code": wcode[:2]})
-    invoice.sap_wht = json.dumps(items) if items else None
+    invoice.sap_wht = json.dumps(items)
     await db.commit()
-    return {"success": True, "sap_wht": items or None}
+    return {"success": True, "sap_wht": items}
 
 
 @router.delete("/{invoice_id}/srn-list")
