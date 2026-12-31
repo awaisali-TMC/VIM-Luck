@@ -5,9 +5,7 @@ The BLOCKING rule (Lucky Cement): an invoice is a duplicate of an EARLIER live
 invoice with the same Reference (invoice number) from the same vendor (SAP vendor
 number or NTN), whatever the PO (client, 2026-11-27); when neither invoice
 identifies its vendor, the same Reference and PO. NTN, SAP vendor and company
-code must agree wherever both carry them. See find_key_duplicates(). The same
-number on DIFFERENT goods receipts is allowed with a warning (client, 2026-12-31);
-while either side's goods receipts are not known it stays blocked. A duplicate cannot be
+code must agree wherever both carry them. See find_key_duplicates(). A duplicate cannot be
 submitted for approval, moved forward by a status change, or sent to SAP.
 
 Advisory warnings, shown on the invoice but never blocking:
@@ -108,39 +106,8 @@ def compare_keys(mine: dict, theirs: dict) -> list[str] | None:
     return ["reference"] + (["po"] if same_po else []) + both
 
 
-def gr_documents(keys) -> set[str]:
-    """The goods receipt documents ("year/number") of GR keys "year/number/item"."""
-    return {"/".join(k.split("/")[:2]) for k in (keys or []) if k}
-
-
-async def _invoice_grs(invoice: Invoice) -> set[str]:
-    """The goods receipts an invoice bills: the ticked ones, else those of its SAP
-    document. Empty = not known."""
-    import asyncio
-    import json as _json
-    from app.config import settings
-    try:
-        found = gr_documents(_json.loads(invoice.parking_gr_refs) if invoice.parking_gr_refs else [])
-    except (TypeError, ValueError, AttributeError):
-        found = set()
-    if not found and invoice.sap_document_number and settings.SAP_ENABLED:
-        from app.services.sap_entry import document_grs
-        try:
-            found = gr_documents(await asyncio.to_thread(
-                document_grs, invoice.sap_document_number, invoice.sap_fiscal_year or ""))
-        except Exception as exc:
-            logger.warning("Goods receipts of SAP document %s not read: %s", invoice.sap_document_number, exc)
-    return found
-
-
 async def find_key_duplicates(db: AsyncSession, invoice: Invoice) -> list[dict]:
-    """Earlier live invoices that block this one."""
-    return (await find_key_matches(db, invoice))[0]
-
-
-async def find_key_matches(db: AsyncSession, invoice: Invoice) -> tuple[list[dict], list[dict]]:
-    """(blocking, warnings): earlier live invoices that share this invoice's duplicate
-    key; a warning = the same number and vendor, but other goods receipts.
+    """Earlier live invoices that share this invoice's duplicate key.
 
     Only EARLIER invoices count, so the first copy received stays the original and
     is never blocked by a later re-send; the re-send is the duplicate.
@@ -148,7 +115,7 @@ async def find_key_matches(db: AsyncSession, invoice: Invoice) -> tuple[list[dic
     by_gr = await find_gr_amount_duplicates(db, invoice)
     ref = _norm_ref(invoice.invoice_number)
     if not ref or invoice.id is None:
-        return by_gr, []
+        return by_gr
 
     candidates = (await db.execute(
         select(Invoice).where(
@@ -159,7 +126,7 @@ async def find_key_matches(db: AsyncSession, invoice: Invoice) -> tuple[list[dic
         ).order_by(Invoice.id)
     )).scalars().all()
     if not candidates:
-        return by_gr, []
+        return by_gr
 
     po_ids = {i.matched_po_id for i in (invoice, *candidates) if i.matched_po_id}
     pos = {}
@@ -169,8 +136,7 @@ async def find_key_matches(db: AsyncSession, invoice: Invoice) -> tuple[list[dic
         )).scalars().all()}
 
     mine = invoice_key(invoice, pos.get(invoice.matched_po_id))
-    duplicates, warnings = [], []
-    my_grs = await _invoice_grs(invoice)
+    duplicates = []
     for other in candidates:
         po = pos.get(other.matched_po_id)
         matched = compare_keys(mine, invoice_key(other, po))
@@ -179,18 +145,9 @@ async def find_key_matches(db: AsyncSession, invoice: Invoice) -> tuple[list[dic
         d = _to_match_dict(other, "duplicate")
         d["po_number"] = po.po_number if po else other.po_reference
         d["matched_on"] = [KEY_FIELD_LABELS[f] for f in matched]
-        their_grs = await _invoice_grs(other) if my_grs else set()
-        if my_grs and their_grs and not my_grs & their_grs:
-            d["match_type"] = "different_gr"
-            d["their_grs"] = sorted(k.split("/")[1] for k in their_grs)
-            warnings.append(d)
-            continue
-        d["gr_unknown"] = "this" if not my_grs else ("earlier" if not their_grs else None)
         duplicates.append(d)
     seen = {d["id"] for d in duplicates}
-    duplicates += [d for d in by_gr if d["id"] not in seen]
-    blocked = {d["id"] for d in duplicates}
-    return duplicates, [d for d in warnings if d["id"] not in blocked]
+    return duplicates + [d for d in by_gr if d["id"] not in seen]
 
 
 async def find_gr_amount_duplicates(db: AsyncSession, invoice: Invoice, gr_keys: list[str] | None = None) -> list[dict]:
@@ -249,8 +206,6 @@ def duplicate_block_message(duplicates: list[dict]) -> str:
         f"already exists as invoice #{first['id']} "
         f"({first['status']}){more}. Matched on {', '.join(first['matched_on'])}. "
         "Delete this copy, or mark the earlier invoice as exception, before continuing."
-        + (" If it bills other goods receipts than the earlier one, tick them in Goods Receipts and it can go on."
-           if first.get("gr_unknown") == "this" else "")
     )
 
 
@@ -275,13 +230,12 @@ async def check_duplicates(
             "has_duplicates": bool,
             "is_duplicate": bool,         # blocked: key match with an earlier invoice
             "duplicate_matches": [...],   # earlier invoices with the same key
-            "different_gr_matches": [...],  # same number and vendor, other goods receipts: a warning
             "exact_matches": [...],       # same invoice number, any supplier
             "probable_matches": [...],    # same supplier + amount ± 1% + date ± 7 days
             "possible_matches": [...],    # same amount + date (any supplier)
         }
     """
-    duplicates, different_gr = await find_key_matches(db, invoice) if invoice is not None else ([], [])
+    duplicates = await find_key_duplicates(db, invoice) if invoice is not None else []
     exact = []
     probable = []
     possible = []
@@ -308,7 +262,7 @@ async def check_duplicates(
             )
         )
         result = await db.execute(exact_q.limit(10))
-        dup_ids = {m["id"] for m in duplicates + different_gr}
+        dup_ids = {m["id"] for m in duplicates}
         exact = [
             _to_match_dict(inv, "exact")
             for inv in result.scalars().all()
@@ -345,7 +299,7 @@ async def check_duplicates(
         result = await db.execute(probable_q.limit(10))
         probable_raw = result.scalars().all()
         # Exclude any already listed above
-        exact_ids = {m["id"] for m in exact} | {m["id"] for m in duplicates + different_gr}
+        exact_ids = {m["id"] for m in exact} | {m["id"] for m in duplicates}
         probable = [
             _to_match_dict(inv, "probable")
             for inv in probable_raw
@@ -367,7 +321,7 @@ async def check_duplicates(
         )
         result = await db.execute(possible_q.limit(10))
         seen_ids = (
-            {m["id"] for m in exact} | {m["id"] for m in probable} | {m["id"] for m in duplicates + different_gr}
+            {m["id"] for m in exact} | {m["id"] for m in probable} | {m["id"] for m in duplicates}
         )
         possible = [
             _to_match_dict(inv, "possible")
@@ -375,16 +329,15 @@ async def check_duplicates(
             if inv.id not in seen_ids
         ]
 
-    has_duplicates = bool(duplicates or different_gr or exact or probable or possible)
+    has_duplicates = bool(duplicates or exact or probable or possible)
     return {
         "has_duplicates": has_duplicates,
         "is_duplicate": bool(duplicates),
         "duplicate_matches": duplicates,
-        "different_gr_matches": different_gr,
         "exact_matches": exact,
         "probable_matches": probable,
         "possible_matches": possible,
-        "total_matches": len(duplicates) + len(different_gr) + len(exact) + len(probable) + len(possible),
+        "total_matches": len(duplicates) + len(exact) + len(probable) + len(possible),
     }
 
 

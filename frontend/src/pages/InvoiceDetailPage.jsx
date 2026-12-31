@@ -189,7 +189,7 @@ function nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit, approvalStep }) {
   if (invoice.sap_doc_status === "posted" || invoice.status === "posted")
     return { tone: "done", title: "Done — posted in SAP", text: invoice.sap_document_number ? `SAP document ${invoice.sap_document_number}${invoice.sap_fiscal_year ? `/${invoice.sap_fiscal_year}` : ""}.` : "Nothing more to do.", tab: "sap" };
   if (dup.length && !invoice.sap_document_number)
-    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: `An earlier invoice has the same ${(dup[0].matched_on || []).includes("Goods receipt") ? "goods receipt and amount" : "vendor and invoice number"}. Delete this copy — or, if the earlier one is wrong, mark it as Exception.${dup[0].gr_unknown === "this" ? " If it bills other goods receipts, tick them in Goods Receipts and it can go on." : ""}`, tab: null };
+    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: `An earlier invoice has the same ${(dup[0].matched_on || []).includes("Goods receipt") ? "goods receipt and amount" : "vendor and invoice number"}. Delete this copy — or, if the earlier one is wrong, mark it as Exception.`, tab: null };
   if (sapDup?.docs?.length && !invoice.sap_document_number)
     return { tone: "bad", title: "Already in SAP", text: `SAP document ${sapDup.docs.map((d) => `${d.document}/${d.year} (${d.status})`).join(", ")} is the same invoice. Compare them in MIR4, then delete this copy.`, tab: null };
   if (invoice.status === "parked") {
