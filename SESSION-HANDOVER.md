@@ -19,6 +19,9 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   not), read from the code names, and "Use suggestion" fills the ticks (`services/wht_suggest.py`). To confirm with
   FI/client: VI 4.5% or FB 5.5%; when K1 80% applies; a vendor active for only one of the two taxes (now: user decides);
   and that SAP drops an unticked type (WITHTAXDATA has never been checked on AUP).
+- **WHT rates (31 Dec):** the user supplied a Section 153 rate card for tax year 2026-27 (ICMA). It settles VI 4.5% (old) vs FB
+  5.5% (current) and matches Lucky's newest codes; now in `wht_suggest.RATES_153`, to be replaced every July. FI should still
+  confirm. Open: when K1 80% applies; a vendor active for one tax only. The card does not cover sales tax withholding.
 - **Points 1 and 5, `sap_email_points.py` on AUP (31 Dec):** LFA1 STCD1..5 and STCEG are empty for 53001052, 53000457 and
   all 500 vendors sampled, so the NTN check is always "unknown" there (never blocks) and `freight_party()` finds no
   vendor by NTN. The NTN is probably in the BP tax numbers (`DFKKBPTAXNUM`), which TMC_VIM may not read; TFDIR and TOAOM

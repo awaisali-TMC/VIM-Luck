@@ -959,8 +959,8 @@ def test_wht(client):
     expect("no suggestion unless asked", "fits" not in vg and "supply_kind" not in body, vg)
     s = client.get(f"/api/sap/invoices/{inv}/wht", params={"suggest": True, "it_status": "active", "st_status": "active"}).json()
     fits = {w["wht_type"]: w["fits"] for w in s["vendor_wht"]}
-    expect("goods PO, filer: goods code applies, service code does not, K1 is left to the user",
-           (s.get("supply_kind"), s.get("filer")) == ("goods", "filer") and fits == {"VG": "yes", "VN": "no", "K1": "unsure"},
+    expect("goods PO, filer: service code does not apply, K1 and the only goods code (old rate) are left to the user",
+           (s.get("supply_kind"), s.get("filer")) == ("goods", "filer") and fits == {"VG": "unsure", "VN": "no", "K1": "unsure"},
            (s.get("supply_kind"), s.get("filer"), fits))
     s = client.get(f"/api/sap/invoices/{inv}/wht", params={"suggest": True}).json()
     expect("no FBR answer -> the filer code is left to the user", s["filer"] is None
@@ -968,8 +968,25 @@ def test_wht(client):
     expect("the suggestion alone changes nothing", _detail(client, inv).get("sap_wht") is None)
     from app.services import wht_suggest as ws
     from app.services.lucky_wht_codes import PK_WHT_CODES as _codes
-    names = {c: n for _t, c, n, _r in _codes}
-    uat = [{"wht_type": c, "name": names[c]} for c in ("VP", "VI", "KR", "V5", "KW", "FB", "V3", "FN", "V1")]
+    names = {c: (n, r) for _t, c, n, r in _codes}
+    from datetime import date
+    now, later = date(2026, 12, 31), date(2027, 7, 1)
+    bp = lambda *cs: [{"wht_type": c, "name": names[c][0], "rate": names[c][1]} for c in cs]  # noqa: E731
+    got = ws.suggest(bp("VI", "FB", "FE", "V7", "K1"), "goods", "active", "active", today=now)
+    expect("Hamza Trading's BP: FB 5.5% applies, VI 4.5% is an old rate", got["FB"]["fits"] == "yes"
+           and got["VI"]["fits"] == "no" and "5.5%" in got["VI"]["why"] and got["K1"]["fits"] == "unsure", got)
+    got = ws.suggest(bp("VI"), "goods", "active", "active", today=now)
+    expect("an old code alone is never dropped", got["VI"]["fits"] == "unsure" and "ask FI" in got["VI"]["why"], got)
+    got = ws.suggest(bp("FD", "KW", "FC"), "goods", "not_found", "not_found", individual=True, today=now)
+    expect("non-filer individual: 11% applies, 9% is old", (got["FD"]["fits"], got["KW"]["fits"], got["FC"]["fits"])
+           == ("yes", "no", "no"), got)
+    current = [c for c, (n, r) in names.items() if ws.rate_family(n, ws.code_traits(n)) and r
+               and not ws.old_rate(n, ws.code_traits(n), r, now)]
+    expect("Lucky's codes at the current rates", {"FA", "FB", "FC", "FD", "FR", "FS", "FT", "FU", "GB", "GC", "GD", "GE"}
+           <= set(current) and not {"VI", "VG", "KW", "VR", "FG", "FY"} & set(current), current)
+    expect("after the tax year nothing is called old", ws.suggest(bp("VI", "FB"), "goods", "active", "active",
+           today=later)["VI"]["pick_one"] == ["VI", "FB"])
+    uat = [{"wht_type": c, "name": names[c][0]} for c in ("VP", "VI", "KR", "V5", "KW", "FB", "V3", "FN", "V1")]
     got = ws.suggest(uat, "goods", "active", "active")
     expect("vendor with 9 codes, goods + filer: V1 applies, VI or FB is a choice, the rest do not",
            got["V1"]["fits"] == "yes" and got["VI"]["pick_one"] == got["FB"]["pick_one"] == ["VI", "FB"]

@@ -7,12 +7,23 @@ its NAME (lucky_wht_codes). Rules agreed with the user:
 - filer = active for both Income Tax and Sales Tax on the ATL; not active for both = non-filer;
   one of each, or no answer from FBR = not decided here.
 A code whose name does not settle it is "unsure" and left to the user, and so are two fitting codes of
-the same kind with different names (VI 4.5% / FB 5.5%): FI knows which one is current.
+the same kind with different names.
+- an income tax code at a rate Section 153 no longer has (VI 4.5%, now 5.5%) does not fit when the vendor
+  also has a code of that kind at the current rate; alone it is left to the user, never dropped.
 """
 import re
+from datetime import date
 
 SERVICE_MATERIAL_GROUP = "999"
 YES, NO, UNSURE = "yes", "no", "unsure"
+
+
+# Section 153 rates, tax year 2026-27: the ICMA rate card the user supplied on 2026-12-31 (not confirmed by
+# Lucky's FI; Lucky's own codes FA/FB/FC/FD, FR/FS/FT/FU, GB/GC, GD/GE carry exactly these). Off the ATL = double.
+# Replace every July: outside the tax year no code is called old.
+RATES_FROM, RATES_TO = date(2026, 7, 1), date(2027, 6, 30)
+RATES_153 = {"goods": {"company": 5.0, "individual": 5.5}, "contract": {"company": 7.5, "individual": 8.0},
+             "specified services": {"specified": 7.0, "IT": 4.0}, "other services": {"any": 14.0}}
 
 
 def is_service_item(material_group: str, item_category: str) -> bool:
@@ -53,6 +64,34 @@ def code_traits(name: str) -> dict:
             "general": general, "unregistered": "UNREG" in n}
 
 
+def rate_family(name: str, t: dict) -> str | None:
+    """Which RATES_153 row an income tax code belongs to; None = the card is not applied to it."""
+    n = (name or "").upper()
+    if t["tax"] != "income" or re.search(r"-\s*PZ|PEZU|ADVANCE|NON-?RESID|DEALE?R|DISTR|MANUAL|EXEMPT", n):
+        return None
+    if "CONTRACT" in n:
+        return "contract"
+    if "SPECIFIED" in n:
+        return "specified services"
+    if t["general"]:
+        return {"goods": "goods", "service": "other services"}.get(t["supply"])
+    return None
+
+
+def old_rate(name: str, t: dict, rate: float | None, today: date | None = None) -> str | None:
+    """Why the code's rate is not a current Section 153 rate, or None (current, or not known)."""
+    family = rate_family(name, t)
+    if not family or not rate or not RATES_FROM <= (today or date.today()) <= RATES_TO:
+        return None
+    rates = RATES_153[family]
+    rates = [rates[t["party"]]] if t["party"] in rates else list(rates.values())
+    factors = {"filer": (1,), "nonfiler": (2,)}.get(t["filer"], (1, 2))
+    now = sorted({r * f for r in rates for f in factors})
+    if any(abs(rate - r) < 0.001 for r in now):
+        return None
+    return f"old rate {rate:g}%, Section 153 now has {' or '.join(f'{r:g}%' for r in now)}"
+
+
 def _judge(t: dict, kind: str | None, income_tax, sales_tax, individual: bool) -> tuple[str, str]:
     label = {"goods": "goods", "service": "services"}
     if kind and t["supply"] and t["supply"] != kind:
@@ -82,13 +121,21 @@ def _judge(t: dict, kind: str | None, income_tax, sales_tax, individual: bool) -
 
 
 def suggest(rows: list[dict], kind: str | None, income_tax: str | None = None, sales_tax: str | None = None,
-            individual: bool = False) -> dict:
+            individual: bool = False, today: date | None = None) -> dict:
     """{wht_type: {fits: yes|no|unsure, why, pick_one: [types]}} for the vendor's subject WHT rows."""
     traits = {r["wht_type"]: code_traits(r.get("name") or "") for r in rows}
     out = {}
     for wtype, t in traits.items():
         fits, why = _judge(t, kind, income_tax, sales_tax, individual)
         out[wtype] = {"fits": fits, "why": why, "pick_one": []}
+    old = {r["wht_type"]: old_rate(r.get("name") or "", traits[r["wht_type"]], r.get("rate"), today) for r in rows}
+    family = {r["wht_type"]: rate_family(r.get("name") or "", traits[r["wht_type"]]) for r in rows}
+    possible = [w for w in out if out[w]["fits"] != NO]
+    for w in possible:
+        if old[w]:
+            current = [o for o in possible if family[o] == family[w] and not old[o]]
+            out[w] = ({"fits": NO, "why": old[w], "pick_one": []} if current else
+                      {"fits": UNSURE, "why": old[w] + "; the vendor has no code at that rate, ask FI", "pick_one": []})
     for tax in ("income", "sales"):
         same = [w for w, t in traits.items() if t["tax"] == tax and out[w]["fits"] == YES]
         if len(same) > 1:                      # one tax is withheld once
