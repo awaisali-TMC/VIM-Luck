@@ -27,6 +27,10 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   same vendor + number (VIM: invoice 69 vs #54; SAP: 1126). Still to test there: same GR + same amount.
 - **Tried and taken back (31 Dec):** same number on a different GR = warning only (`7ff889b`, reverted at the user's request).
   On AUP it let through 1104, a bill already posted twice in SAP. Rule (a) blocks again whatever the GR.
+- **OPEN TEST (31 Dec):** LAN runs `6e362f7`. Invoice 69 (`1104-t1`, PO 1120020509) was parked with only FB ticked as
+  **5105660760** (year 2027, not checked). Simulate was green. Next: MIR4 -> Withholding tax tab, is FB there with about
+  18,459.57? Then have it **rejected, never approved** (the real 1104 is already posted), and Unpark it in VIM.
+  The SAP team was not available on 31 Dec.
 - **WHT was missing in SAP (31 Dec), fixed in code:** the VIM invoice 1104 posted as 5100000100/2027 has no withholding tax,
   the hand-made 5100001441 has FB 5.5% on 335,629.17 (total with tax) = 18,459.60. VIM sent nothing and SAP adds nothing by
   itself. Now the user must choose the WHT before parking, VIM sends it (WITHTAXDATA), and estimates are on the total with
