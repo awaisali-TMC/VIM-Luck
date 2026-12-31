@@ -29,8 +29,8 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   On AUP it let through 1104, a bill already posted twice in SAP. Rule (a) blocks again whatever the GR.
 - **Point 2(b) works on AUP (31 Dec):** test invoice 70 (`1104-b`, other number, same GR 5002029122 and amount) shows
   "Already in SAP" with 5105660760 and Validate is off. VIM's own red box did not show, because invoice 69 was parked with
-  no GR ticked, so VIM has no GR stored for it. Invoice 70 was deleted from VIM. Known small bug: "Sent" / "checked" times on
-  the invoice page are 5 hours early (UTC shown as local time).
+  no GR ticked, so VIM has no GR stored for it. Invoice 70 was deleted from VIM. Times that showed 5 hours early
+  (UTC read as local time) are fixed for every page in `utils/utcDates.js`.
 - **OPEN TEST (31 Dec):** LAN runs `6e362f7`. Invoice 69 (`1104-t1`, PO 1120020509) was parked with only FB ticked as
   **5105660760** (year 2027, not checked). Simulate was green. Next: MIR4 -> Withholding tax tab, is FB there with about
   18,459.57? Then have it **rejected, never approved** (the real 1104 is already posted), and Unpark it in VIM.

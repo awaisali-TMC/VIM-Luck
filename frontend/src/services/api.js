@@ -1,4 +1,5 @@
 import axios from "axios";
+import { markUtc } from "../utils/utcDates";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:8000",
@@ -38,7 +39,10 @@ api.interceptors.request.use((config) => {
 // so the older session's token stops matching). Skip the login call itself
 // (a bad password also returns 401).
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    response.data = markUtc(response.data);
+    return response;
+  },
   (error) => {
     const status = error?.response?.status;
     const url = error?.config?.url || "";
