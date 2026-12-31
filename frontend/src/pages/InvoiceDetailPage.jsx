@@ -189,7 +189,7 @@ function nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit, approvalStep }) {
   if (invoice.sap_doc_status === "posted" || invoice.status === "posted")
     return { tone: "done", title: "Done — posted in SAP", text: invoice.sap_document_number ? `SAP document ${invoice.sap_document_number}${invoice.sap_fiscal_year ? `/${invoice.sap_fiscal_year}` : ""}.` : "Nothing more to do.", tab: "sap" };
   if (dup.length && !invoice.sap_document_number)
-    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: `An earlier invoice has the same ${(dup[0].matched_on || []).includes("Goods receipt") ? "goods receipt and amount" : "vendor and invoice number"}. Delete this copy — or, if the earlier one is wrong, mark it as Exception.`, tab: null };
+    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: `An earlier invoice has the same ${(dup[0].matched_on || []).includes("Goods receipt") ? "goods receipt and amount" : "vendor and invoice number"}. Delete this copy${["parked", "posted"].includes(dup[0].status) ? "." : " — or, if the earlier one is wrong, mark it as Exception."}`, tab: null };
   if (sapDup?.docs?.length && !invoice.sap_document_number)
     return { tone: "bad", title: "Already in SAP", text: `SAP document ${sapDup.docs.map((d) => `${d.document}/${d.year} (${d.status})`).join(", ")} is the same invoice. Compare them in MIR4, then delete this copy.`, tab: null };
   if (invoice.status === "parked") {
@@ -754,6 +754,10 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   // no PO match, no SAP parking fields and no park / submit-and-park.
   const isFV60 = sapTransactionOf(invoice) === "FV60";
   const canEditInvoice = canEditByPermission("/invoices");
+  // A duplicate is refused by the server; the buttons say so before the click.
+  const isDuplicate = !!invoice && !invoice.sap_document_number &&
+    (!!dupInfo?.is_duplicate || (!!invoice.matched_po_id && !!sapDup?.docs?.length));
+  const duplicateHint = "This invoice is a duplicate. See the red box at the top of the page.";
   // Suppliers viewing their own invoice: no edit rights, but a DRAFT (e.g.
   // just created from a PO) needs their explicit "Submit for Processing"
   // before it reaches the AP inbox. Backend enforces ownership + transition.
@@ -1005,12 +1009,15 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
                     ? handleValidate()
                     : changeStatus(action.targetStatus)
                 }
-                title={action.targetStatus === "validated"
+                title={isDuplicate && ["validated", "pending_approval"].includes(action.targetStatus)
+                  ? duplicateHint
+                  : action.targetStatus === "validated"
                   ? "Confirm you've reviewed the extracted data — checks that required fields are present."
                   : action.targetStatus === "pending_approval" && blockedMessage
                   ? "Some selected lines are not on the PO. Uncheck or delete them first."
                   : undefined}
-                disabled={saving || (action.targetStatus === "pending_approval" && (validatingSap || !!blockedMessage))}
+                disabled={saving || (isDuplicate && ["validated", "pending_approval"].includes(action.targetStatus)) ||
+                  (action.targetStatus === "pending_approval" && (validatingSap || !!blockedMessage))}
               >
                 {action.targetStatus === "pending_approval" && validatingSap
                   ? "Validating with SAP…"
@@ -1022,12 +1029,12 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
               Disabled (with a reason) until a PO is matched, so it stays visible
               rather than silently disappearing. */}
           {!editing && canEditInvoice && sapEligible && canParkToSAP && !isFV60 && (
-            <span title={!canPostToSAP ? "Match this invoice to a purchase order first (PO Match section below) to enable parking." : undefined}>
+            <span title={isDuplicate ? duplicateHint : !canPostToSAP ? "Match this invoice to a purchase order first (PO Match section below) to enable parking." : undefined}>
               <Button
                 variant="success"
                 size="sm"
                 onClick={() => { setSapPostError(null); setShowSAPPostConfirm(true); }}
-                disabled={sapPosting || !canPostToSAP}
+                disabled={sapPosting || !canPostToSAP || isDuplicate}
               >
                 {sapPosting ? "Parking..." : "Park to SAP"}
               </Button>

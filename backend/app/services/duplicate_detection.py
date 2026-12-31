@@ -192,12 +192,15 @@ async def find_gr_amount_duplicates(db: AsyncSession, invoice: Invoice, gr_keys:
 
 def duplicate_block_message(duplicates: list[dict]) -> str:
     first = duplicates[0]
+    # An invoice in SAP is real: only the copy can go.
+    in_sap = first["status"] in ("parked", "posted")
     more = f" (and {len(duplicates) - 1} more)" if len(duplicates) > 1 else ""
     if first.get("shared_grs"):
         return (
             f"Duplicate invoice: invoice #{first['id']} ('{first['invoice_number']}', {first['status']}) already "
             f"bills goods receipt {', '.join(first['shared_grs'])} for the same amount{more}. "
-            "Delete this copy, untick those goods receipts, or mark the earlier invoice as exception, before continuing."
+            + ("Delete this copy, or untick those goods receipts." if in_sap else
+               "Delete this copy, untick those goods receipts, or mark the earlier invoice as exception, before continuing.")
         )
     against = (f"against PO {first['po_number']}" if "PO" in first["matched_on"]
                else "from the same vendor")
@@ -205,7 +208,8 @@ def duplicate_block_message(duplicates: list[dict]) -> str:
         f"Duplicate invoice: reference '{first['invoice_number']}' {against} "
         f"already exists as invoice #{first['id']} "
         f"({first['status']}){more}. Matched on {', '.join(first['matched_on'])}. "
-        "Delete this copy, or mark the earlier invoice as exception, before continuing."
+        + ("Delete this copy." if in_sap else
+           "Delete this copy, or mark the earlier invoice as exception, before continuing.")
     )
 
 

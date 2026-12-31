@@ -25,7 +25,9 @@ export default function DuplicateWarningCard({ invoiceId, refreshKey, onResult }
         setExpanded(!!res.data?.is_duplicate);
       })
       .catch(() => {
-        if (!cancelled) setResult({ key: fetchKey, data: null });
+        if (cancelled) return;
+        setResult({ key: fetchKey, data: null });
+        onResult?.(null);
       });
     return () => { cancelled = true; };
   }, [invoiceId, fetchKey]); // eslint-disable-line react-hooks/exhaustive-deps
