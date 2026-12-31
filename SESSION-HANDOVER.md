@@ -27,6 +27,10 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   same vendor + number (VIM: invoice 69 vs #54; SAP: 1126). Still to test there: same GR + same amount.
 - **Tried and taken back (31 Dec):** same number on a different GR = warning only (`7ff889b`, reverted at the user's request).
   On AUP it let through 1104, a bill already posted twice in SAP. Rule (a) blocks again whatever the GR.
+- **Point 2(b) works on AUP (31 Dec):** test invoice 70 (`1104-b`, other number, same GR 5002029122 and amount) shows
+  "Already in SAP" with 5105660760 and Validate is off. VIM's own red box did not show, because invoice 69 was parked with
+  no GR ticked, so VIM has no GR stored for it. Invoice 70 was deleted from VIM. Known small bug: "Sent" / "checked" times on
+  the invoice page are 5 hours early (UTC shown as local time).
 - **OPEN TEST (31 Dec):** LAN runs `6e362f7`. Invoice 69 (`1104-t1`, PO 1120020509) was parked with only FB ticked as
   **5105660760** (year 2027, not checked). Simulate was green. Next: MIR4 -> Withholding tax tab, is FB there with about
   18,459.57? Then have it **rejected, never approved** (the real 1104 is already posted), and Unpark it in VIM.
