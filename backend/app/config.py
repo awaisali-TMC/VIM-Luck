@@ -163,6 +163,11 @@ class Settings(BaseSettings):
     # back, so this stays off until Lucky's ABAP team has its VALIDATE check live for
     # CREATE1 too (they agreed 2026-12-29 to skip the event when BKTXT = VALIDATE).
     SAP_SIMULATE_ENABLED: bool = False
+    # Client point 5: after a park, put the invoice's scan in SAP's attachment list of the
+    # invoice (MIR4) and its POs (ME23N), services/sap_attach.py. The file is stored in
+    # SAP's database, so Basis must agree first and allow the three function modules.
+    SAP_ATTACH_SCAN: bool = False
+    SAP_ATTACH_MAX_MB: int = 10
     # The DB tables VIM reads the workflow outcome from (RFC_READ_TABLE). On
     # AUP "ZMIR7_WF_LOG" turned out to be a STRUCTURE (TABLE_WITHOUT_DATA,
     # 2026-11-20), so the real transparent table names come from the ABAP team

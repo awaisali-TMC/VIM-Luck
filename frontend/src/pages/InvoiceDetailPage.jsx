@@ -21,6 +21,7 @@ import DeliveryCostsCard from "../components/detail/DeliveryCostsCard";
 import SAPMessagesCard from "../components/detail/SAPMessagesCard";
 import EntryPreviewCard from "../components/detail/EntryPreviewCard";
 import SAPEntryCard from "../components/detail/SAPEntryCard";
+import SAPScanCard from "../components/detail/SAPScanCard";
 import WHTComplianceCard from "../components/detail/WHTComplianceCard";
 import LineItemsTable from "../components/upload/LineItemsTable";
 import SalesTaxCard from "../components/upload/SalesTaxCard";
@@ -1155,6 +1156,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
       {/* ── SAP's own messages (park, resubmit, unpark, workflow) ── */}
       <SAPMessagesCard runs={invoice.sap_messages} />
+
+      {/* ── Client 2026-11-27, point 5: the scan in SAP's attachment list ── */}
+      {!editing && invoice.sap_document_number && !isSupplierViewer && <SAPScanCard invoice={invoice} onChanged={refetch} />}
 
       {/* ── Client 2026-11-27, point 6: what SAP recorded (vendor ledger impact) ── */}
       {!editing && invoice.sap_document_number && !isSupplierViewer && <SAPEntryCard invoice={invoice} />}

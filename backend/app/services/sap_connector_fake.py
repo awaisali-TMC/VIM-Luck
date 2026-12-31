@@ -238,6 +238,10 @@ class SAPConnectorFake:
             "BAPI_EXCHANGERATE_CREATE": self._exchange_rate,
             "SAP_WAPI_CREATE_EVENT": self._create_event,
             "ZINI_VERIFY": self._ini_verify,
+            "SO_FOLDER_ROOT_ID_GET": lambda kw: _shape(
+                {}, {}, {"FOLDER_ID": {"OBJTP": "FOL", "OBJYR": "26", "OBJNO": "000000000001"}}, kw),
+            "SO_DOCUMENT_INSERT_API1": self._attach_store,
+            "BINARY_RELATION_CREATE_COMMIT": self._attach_link,
         }.get(function_name)
 
         if handler is None:
@@ -490,6 +494,28 @@ class SAPConnectorFake:
         ok = (pernr not in (rules.get("none") or [])
               and (limit is None or amount <= float(limit)))
         return _shape({}, {"EV_FLAG": "X" if ok else ""}, {}, kwargs)
+
+    def _attach_store(self, kwargs) -> dict:
+        """SO_DOCUMENT_INSERT_API1: the file, in FAKE_ATTACHMENT (SAP keeps it in SOOD / SOFFCONT1)."""
+        conn = _store()
+        conn.execute("CREATE TABLE IF NOT EXISTS FAKE_ATTACHMENT (DOC_ID TEXT, TITLE TEXT, TYPE TEXT, HEADER TEXT, CONTENT BLOB)")
+        n = conn.execute("SELECT COUNT(*) FROM FAKE_ATTACHMENT").fetchone()[0] + 1
+        doc_id = f"{kwargs['FOLDER_ID']}{kwargs['DOCUMENT_TYPE']:<3}26{n:012d}"
+        tables = kwargs["input_tables"]
+        conn.execute("INSERT INTO FAKE_ATTACHMENT VALUES (?, ?, ?, ?, ?)", (
+            doc_id, kwargs["input_structures"]["DOCUMENT_DATA"]["OBJ_DESCR"], kwargs["DOCUMENT_TYPE"],
+            "\n".join(r["LINE"] for r in tables["OBJECT_HEADER"]), b"".join(r["LINE"] for r in tables["CONTENTS_HEX"])))
+        return _shape({}, {}, {"DOCUMENT_INFO": {"DOC_ID": doc_id}}, kwargs)
+
+    def _attach_link(self, kwargs) -> dict:
+        """BINARY_RELATION_CREATE_COMMIT: object A has attachment B (SAP: SRGBTBREL)."""
+        conn = _store()
+        conn.execute("CREATE TABLE IF NOT EXISTS SRGBTBREL (RELTYPE TEXT, INSTID_A TEXT, TYPEID_A TEXT, INSTID_B TEXT, TYPEID_B TEXT)")
+        a, b = (kwargs["input_structures"][k] for k in ("OBJ_ROLEA", "OBJ_ROLEB"))
+        conn.execute("INSERT INTO SRGBTBREL VALUES (?, ?, ?, ?, ?)",
+                     (kwargs["RELATIONTYPE"], a["OBJKEY"], a["OBJTYPE"], b["OBJKEY"], b["OBJTYPE"]))
+        conn.commit()
+        return {}
 
     def _commit(self, kwargs) -> dict:
         _store().commit()

@@ -33,6 +33,12 @@ export async function getInvoiceWHT(invoiceId, { incomeTax, salesTax } = {}) {
   return response.data;
 }
 
+export async function attachScanToSAP(invoiceId) {
+  // Put the invoice's scan on its SAP document and POs (only what is still missing).
+  const response = await api.post(`${BASE}/invoices/${invoiceId}/attach-scan`);
+  return response.data;
+}
+
 export async function getSAPEntry(invoiceId) {
   // What SAP recorded for the parked / posted invoice (document, items, FI lines, WHT).
   const response = await api.get(`${BASE}/invoices/${invoiceId}/sap-entry`);

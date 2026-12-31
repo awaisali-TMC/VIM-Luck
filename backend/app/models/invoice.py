@@ -148,6 +148,7 @@ class Invoice(Base):
     # list of "YYYY/BELNR/BUZEI" keys (sap_po_service.fetch_open_grs). Null/empty
     # = let the park pick the latest GR per PO item, as before.
     parking_gr_refs = Column(Text, nullable=True)
+    sap_scan = Column(Text, nullable=True)       # JSON: the scan attached in SAP (services/sap_attach.py)
     sap_messages = Column(Text, nullable=True)   # JSON: SAP's messages (services/sap_messages.py)
     srn_list = Column(Text, nullable=True)       # JSON: SRNs on the attached GRN summary
     sap_delivery = Column(Text, nullable=True)   # JSON: planned delivery costs to park

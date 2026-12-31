@@ -872,6 +872,37 @@ async def _invoice_party(inv: Invoice, company_code: str | None, po_vendor: str 
                                    company_code or "", po_vendor or "", cost_vendors)
 
 
+async def _attach_scan(db, inv) -> dict:
+    """Put the invoice's scan on its SAP document and POs; the outcome is kept on the invoice."""
+    from app.services import sap_attach
+    from app.services.invoice_pos import invoice_po_ids
+    pos = (await db.execute(select(PurchaseOrder.id, PurchaseOrder.po_number)
+                            .where(PurchaseOrder.id.in_(invoice_po_ids(inv) or [-1])))).all()
+    state = await asyncio.to_thread(
+        sap_attach.attach_invoice_scan, inv.stored_filepath or "", inv.original_filename or "",
+        inv.invoice_number or str(inv.id), inv.sap_document_number, inv.sap_fiscal_year or "",
+        [p.po_number for p in pos], sap_attach.load(inv))
+    inv.sap_scan = json.dumps(state)
+    await db.commit()
+    return state
+
+
+@router.post("/invoices/{invoice_id}/attach-scan")
+async def attach_invoice_scan_endpoint(invoice_id: int, db: AsyncSession = Depends(get_db),
+                                       user: InternalUser = Depends(get_current_internal_user)):
+    """Client 2026-11-27, point 5: attach the scan in SAP now (first time, or what failed after the park)."""
+    inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not inv.sap_document_number:
+        raise HTTPException(status_code=409, detail="The invoice is not in SAP yet.")
+    if not settings.SAP_ENABLED or not settings.SAP_ATTACH_SCAN:
+        raise HTTPException(status_code=409, detail="Attaching the scan to SAP is switched off (SAP_ATTACH_SCAN).")
+    _ensure_dll()
+    state = await _attach_scan(db, inv)
+    return {"links": state["links"], "problems": state["problems"], "at": state["at"]}
+
+
 @router.get("/invoices/{invoice_id}/sap-entry")
 async def get_invoice_sap_entry(invoice_id: int, db: AsyncSession = Depends(get_db),
                                 user: InternalUser = Depends(get_current_internal_user)):
@@ -2195,6 +2226,16 @@ async def post_invoice_to_sap_endpoint(
         f"Invoice {invoice.id} {doc_status} to SAP: doc={sap_result['invoice_doc_number']}, "
         f"year={sap_result['fiscal_year']}, company={company_code}"
     )
+
+    # Client point 5: the scan goes on the SAP document. The park is already committed,
+    # so whatever happens here never fails it; the page shows it with a retry.
+    if settings.SAP_ATTACH_SCAN:
+        try:
+            await _attach_scan(db, invoice)
+        except Exception:
+            logger.exception("Scan of invoice %s not attached in SAP", invoice.id)
+            await db.rollback()
+            await db.refresh(invoice)
 
     return {
         "success": True,

@@ -48,7 +48,7 @@ from app.services.duplicate_detection import (
 )
 from app.services.invoice_classifier import classify_invoice
 from app.services.po_units import missing_line_units
-from app.services import sap_messages
+from app.services import sap_attach, sap_messages
 from app.services.invoice_pos import extra_po_ids
 from app.services.srn_list import clean_receipts, share_receipts
 
@@ -294,6 +294,7 @@ def _build_detail_response(invoice: Invoice) -> InvoiceDetailResponse:
         parking_gr_refs=(json.loads(invoice.parking_gr_refs) if invoice.parking_gr_refs else None),
         sap_wht=(json.loads(invoice.sap_wht) if invoice.sap_wht else None),
         sap_messages=sap_messages.load(invoice) or None,
+        sap_scan={**(sap_attach.load(invoice) or {}), "enabled": settings.SAP_ATTACH_SCAN and settings.SAP_ENABLED},
         srn_list=(json.loads(invoice.srn_list) if invoice.srn_list else None),
         sap_delivery=(json.loads(invoice.sap_delivery) if invoice.sap_delivery else None),
         # PO matching
@@ -1025,6 +1026,7 @@ async def get_invoice(
             li.unit = units[li.id]
     if principal.kind == "supplier":
         resp.sap_messages = None        # internal
+        resp.sap_scan = None
     else:
         # Client request: the invoice's vendor NTN must match the SAP PO's vendor.
         # Shown as an error on the page, never blocking. Best effort.

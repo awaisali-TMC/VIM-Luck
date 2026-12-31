@@ -29,6 +29,11 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   BINARY_RELATION_CREATE_COMMIT are, so VIM can put the scan in the attachment list (GOS) of MIR4 (BUS2081) and ME23N
   (BUS2012) without ABAP. GOS files are stored in SAP's database: ask Basis. The script now also looks up the BP
   number, BUT0ID, every LFA1 / LFB1 field with 7+ digits, and these FMs' parameters.
+- **Third run:** DFKKBPTAXNUM is empty altogether, no NTN in any LFA1/LFB1 field; BUT0ID and CVI_VEND_LINK refused. AUP may
+  be a copy without NTNs: FI asked where it is kept and whether production has it.
+- **Point 5 built, off** (`SAP_ATTACH_SCAN=false`, `services/sap_attach.py`, `test_sap_attach.py`). To turn on: Basis agrees
+  to PDFs in SAP's database and gives S_RFC on the three FMs; on LAN check `sap_dd03l.py --fm SO_DOCUMENT_INSERT_API1`,
+  set the flag in `backend/.env`, restart, park a test invoice, open it in MIR4 and the PO in ME23N.
 - ABAP asked who parked: RBKP-BKTXT(8) = PERNR (USNAM is always TMC_VIM).
 - `6658bb6`: WHT estimates on the sales tax (V1) use SAP's calculated tax when Calculate Tax is on.
 - That vendor's BP has 9 WHT types for goods and services, filer and non-filer; all apply unless unticked (point 3).
