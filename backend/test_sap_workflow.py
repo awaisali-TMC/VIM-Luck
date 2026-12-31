@@ -989,8 +989,8 @@ def test_wht(client):
            today=later)["VI"]["pick_one"] == ["VI", "FB"])
     uat = [{"wht_type": c, "name": names[c][0]} for c in ("VP", "VI", "KR", "V5", "KW", "FB", "V3", "FN", "V1")]
     got = ws.suggest(uat, "goods", "active", "active")
-    expect("vendor with 9 codes, goods + filer: V1 applies, VI or FB is a choice, the rest do not",
-           got["V1"]["fits"] == "yes" and got["VI"]["pick_one"] == got["FB"]["pick_one"] == ["VI", "FB"]
+    expect("vendor with 9 codes, goods + filer: V1 is the user's, VI or FB is a choice, the rest do not",
+           got["V1"]["fits"] == "unsure" and not got["V1"]["pick_one"] and got["VI"]["pick_one"] == got["FB"]["pick_one"] == ["VI", "FB"]
            and all(got[c]["fits"] == "no" for c in ("VP", "KR", "V5", "KW", "V3", "FN")), got)
     got = ws.suggest(uat, "goods", "not_found", "not_found")
     expect("goods + non-filer, not registered: KW and V3 apply", got["KW"]["fits"] == got["V3"]["fits"] == "yes"

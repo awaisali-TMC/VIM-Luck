@@ -31,6 +31,7 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   **5105660760** (year 2027, not checked). Simulate was green. Next: MIR4 -> Withholding tax tab, is FB there with about
   18,459.57? Then have it **rejected, never approved** (the real 1104 is already posted), and Unpark it in VIM.
   The SAP team was not available on 31 Dec.
+- **V1 is no longer ticked by "Use suggestion"** ("You decide") until FI says when 20% of sales tax applies.
 - **WHT was missing in SAP (31 Dec), fixed in code:** the VIM invoice 1104 posted as 5100000100/2027 has no withholding tax,
   the hand-made 5100001441 has FB 5.5% on 335,629.17 (total with tax) = 18,459.60. VIM sent nothing and SAP adds nothing by
   itself. Now the user must choose the WHT before parking, VIM sends it (WITHTAXDATA), and estimates are on the total with

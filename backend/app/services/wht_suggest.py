@@ -10,6 +10,8 @@ A code whose name does not settle it is "unsure" and left to the user, and so ar
 the same kind with different names.
 - an income tax code at a rate Section 153 no longer has (VI 4.5%, now 5.5%) does not fit when the vendor
   also has a code of that kind at the current rate; alone it is left to the user, never dropped.
+- the standard sales tax code (V1, 20% of sales tax) is left to the user: the vendor is active and has V1, yet
+  SAP's own document 5100001441 withholds only FB. Until FI says when V1 applies.
 """
 import re
 from datetime import date
@@ -104,7 +106,7 @@ def _judge(t: dict, kind: str | None, income_tax, sales_tax, individual: bool) -
     if t["tax"] == "sales" and t["general"]:
         if (sales_tax or "").lower() == "active":
             return (NO, "for unregistered vendors, this one is active for sales tax") if t["unregistered"] else \
-                (YES, "goods, vendor active for sales tax") if kind else (UNSURE, "goods or service is not known")
+                (UNSURE, "not always deducted for a vendor active for sales tax; ask FI")
         if (sales_tax or "").lower() == "not_found" and kind:
             return (YES, "goods, vendor not registered for sales tax") if t["unregistered"] else \
                 (NO, "for registered vendors, this one is not registered for sales tax")
