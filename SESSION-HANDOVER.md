@@ -5,6 +5,20 @@ Handover from Claude Code sessions on this machine (`D:\VIM\VIM-Luck`). Read
 what is still open. (`HANDOFF.md` is the separate product feature-status doc.)
 Newest session first; §1–§5 below are from session 1 and are still accurate.
 
+## 2026-12-31 — newest; read with the START HERE below
+
+- **Entry Preview and Check in SAP work on AUP** (invoice 68, test number `1126-T1`, PO 1120020508, GR 5002029120):
+  balanced entry; SAP answered "would post this invoice: no errors" (`SAP_SIMULATE_ENABLED=true` on LAN).
+- **SAP duplicate check works on AUP**: `1126` was refused (same vendor + reference in RBKP). After Check in SAP the
+  preview of `1126-T1` still passed that check, so RBKP kept no document of the simulation.
+- **Still open for point 4:** did CREATE1 + VALIDATE start a workflow? On LAN run `python3 backend/sap_wf_today.py`
+  (read-only; lists ZMIR7_WF_LOG rows and marks those without an RBKP document). Compare the times too: a rolled-back
+  document number can be used again. Until then do not press Check in SAP repeatedly.
+- `6658bb6`: WHT estimates on the sales tax (V1) use SAP's calculated tax when Calculate Tax is on.
+- That vendor's BP has 9 WHT types for goods and services, filer and non-filer; all apply unless unticked (point 3).
+- Offered, not decided: let one ticked GR be billed partly (now ticked GRs must equal the billed quantity).
+- GitHub was blocked from HO-PWC by Kaspersky (HTTP 499) for a while on 31 Dec, then worked again.
+
 ## START HERE — state at the end of 2026-12-29
 
 **Git:** `dev-shahzaib` = `7400b4a` plus this note. `main` = `2c2c808` (27 Nov); everything of 29 Dec is on `dev-shahzaib`
