@@ -31,6 +31,9 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   number, BUT0ID, every LFA1 / LFB1 field with 7+ digits, and these FMs' parameters.
 - **Third run:** DFKKBPTAXNUM is empty altogether, no NTN in any LFA1/LFB1 field; BUT0ID and CVI_VEND_LINK refused. AUP may
   be a copy without NTNs: FI asked where it is kept and whether production has it.
+- **Fourth run (31 Dec):** BUT0ID, CVI_VEND_LINK and BUT000 are readable now. RFC_READ_TABLE cuts the partner GUID to half,
+  so the script now finds the BP by number or name and lists BUT0ID's ID types. S_RFC for the scan FMs: reported as given,
+  not tried yet.
 - **Point 5 built, off** (`SAP_ATTACH_SCAN=false`, `services/sap_attach.py`, `test_sap_attach.py`). To turn on: Basis agrees
   to PDFs in SAP's database and gives S_RFC on the three FMs; on LAN check `sap_dd03l.py --fm SO_DOCUMENT_INSERT_API1`,
   set the flag in `backend/.env`, restart, park a test invoice, open it in MIR4 and the PO in ME23N.

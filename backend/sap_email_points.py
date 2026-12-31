@@ -64,11 +64,30 @@ def digit_fields(sap, table, where):
 
 
 def business_partner(sap, vendor):
-    """The BP number of a vendor (CVI_VEND_LINK -> BUT000); it can differ from the vendor number."""
+    """(BP number, how it was found) of a vendor; it can differ from the vendor number.
+
+    CVI_VEND_LINK gives the partner's GUID, but RFC_READ_TABLE cuts a RAW16 to its first half, so
+    BUT000 can't be read by it (seen on AUP). Candidates are found by number and by name instead,
+    and the half GUID confirms them."""
     link = attempt(sap, "CVI_VEND_LINK", [f"VENDOR = '{vendor}'"], ["PARTNER_GUID"])
     guid = link[0]["PARTNER_GUID"] if link else ""
-    rows = attempt(sap, "BUT000", [f"PARTNER_GUID = '{guid}'"], ["PARTNER"]) if guid else None
-    return rows[0]["PARTNER"] if rows else ""
+    name = attempt(sap, "LFA1", [f"LIFNR = '{vendor}'"], ["NAME1"])
+    name = name[0]["NAME1"].replace("'", "''") if name else ""
+    fields = ["PARTNER", "PARTNER_GUID"]
+    same = attempt(sap, "BUT000", [f"PARTNER = '{vendor}'"], fields)
+    if same is None:
+        return "", ""
+    named = []
+    for f in ("NAME_ORG1", "NAME_LAST"):
+        if name:
+            named += attempt(sap, "BUT000", [f"{f} = '{name[:40]}'"], fields) or []
+    for rows, how in ((same, "same as the vendor number"), (named, "found by name")):
+        hits = [r["PARTNER"] for r in rows if guid and r["PARTNER_GUID"] == guid]
+        if len(set(hits)) == 1:
+            return hits[0], how + ", confirmed by the link's GUID"
+    if same and not guid:
+        return same[0]["PARTNER"], "same as the vendor number, link not confirmed"
+    return "", ""
 
 
 def point1(sap, vendors):
@@ -83,8 +102,8 @@ def point1(sap, vendors):
         for r in (attempt(sap, "LFA1", [f"LIFNR = '{key}'"], tax) or []) if tax else []:
             for f in tax:
                 print(f"    LFA1-{f:<6} {r[f] or '(empty)'}")
-        partner = business_partner(sap, key)
-        print(f"    Business partner: {partner or 'not found, using the vendor number'}")
+        partner, how = business_partner(sap, key)
+        print("    Business partner: " + (f"{partner} ({how})" if partner else "NOT FOUND, so the BP lines below prove nothing"))
         rows = attempt(sap, "DFKKBPTAXNUM", [f"PARTNER = '{partner or key}'"], bp) if len(bp) == 3 else None
         if rows is not None:
             print("    BP tax numbers: " + (", ".join(f"{r['TAXTYPE']} = {r['TAXNUM']}" for r in rows) or "none"))
@@ -101,6 +120,16 @@ def point1(sap, vendors):
             for r in any_bp:
                 types[r["TAXTYPE"]] = types.get(r["TAXTYPE"], 0) + 1
             print(f"\n  DFKKBPTAXNUM as a whole (first 500 rows), rows per tax type: {types or 'the table is EMPTY'}")
+    ids = attempt(sap, "BUT0ID", [], ["PARTNER", "TYPE", "IDNUMBER"])
+    if ids is not None:
+        by_type = {}
+        for r in ids:
+            digits = sum(ch.isdigit() for ch in r["IDNUMBER"])
+            t = by_type.setdefault(r["TYPE"] or "(blank)", {"rows": 0, "NTN-like": 0, "CNIC-like": 0})
+            t["rows"] += 1
+            t["NTN-like"] += digits in (7, 8)
+            t["CNIC-like"] += digits == 13
+        print(f"  BUT0ID as a whole (first 500 rows), per ID type: {by_type or 'the table is EMPTY'}")
     sample = attempt(sap, "LFA1", ["LAND1 = 'PK'"], tax) if tax else None
     if sample:
         print(f"\n  Sample of {len(sample)} Pakistani vendors, how many have the field filled:")
