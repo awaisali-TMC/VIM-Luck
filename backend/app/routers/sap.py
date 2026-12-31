@@ -918,6 +918,17 @@ async def attach_invoice_scan_endpoint(invoice_id: int, db: AsyncSession = Depen
     return {"links": state["links"], "problems": state["problems"], "at": state["at"]}
 
 
+@router.get("/invoices/{invoice_id}/sap-duplicates")
+async def get_invoice_sap_duplicates(invoice_id: int, db: AsyncSession = Depends(get_db),
+                                     user: InternalUser = Depends(get_current_internal_user)):
+    """Client 2026-11-27, point 2: SAP's own documents (parked or posted) this invoice would duplicate."""
+    inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    from app.services.sap_duplicates import check_invoice
+    return await check_invoice(db, inv)
+
+
 @router.get("/invoices/{invoice_id}/sap-entry")
 async def get_invoice_sap_entry(invoice_id: int, db: AsyncSession = Depends(get_db),
                                 user: InternalUser = Depends(get_current_internal_user)):

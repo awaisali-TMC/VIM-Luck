@@ -30,6 +30,7 @@ import { blockedLineIds, blockedLinesMessage } from "../utils/parkingBlockers";
 import ApprovalProgressCard from "../components/detail/ApprovalProgressCard";
 import AuditTrailCard from "../components/detail/AuditTrailCard";
 import DuplicateWarningCard from "../components/detail/DuplicateWarningCard";
+import SAPDuplicateCard from "../components/detail/SAPDuplicateCard";
 import CommentsCard from "../components/detail/CommentsCard";
 import GLCodingCard from "../components/detail/GLCodingCard";
 import CreditDebitNoteCard from "../components/detail/CreditDebitNoteCard";
@@ -183,12 +184,14 @@ const JUMP_LABEL = { invoice: "Go to fields", po: "Go to PO Matching", sap: "Go 
  * The one thing to do next on this invoice, in words: {tone, title, text, tab}.
  * tone: done / bad / todo / wait. tab: the card where it is done (or null).
  */
-function nextStep({ invoice, dupInfo, isFV60, canEdit, approvalStep }) {
+function nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit, approvalStep }) {
   const dup = dupInfo?.is_duplicate ? (dupInfo.duplicate_matches || []) : [];
   if (invoice.sap_doc_status === "posted" || invoice.status === "posted")
     return { tone: "done", title: "Done — posted in SAP", text: invoice.sap_document_number ? `SAP document ${invoice.sap_document_number}${invoice.sap_fiscal_year ? `/${invoice.sap_fiscal_year}` : ""}.` : "Nothing more to do.", tab: "sap" };
   if (dup.length && !invoice.sap_document_number)
-    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: "An earlier invoice has the same vendor and invoice number. Delete this copy — or, if the earlier one is wrong, mark it as Exception.", tab: null };
+    return { tone: "bad", title: `Duplicate of ${dup.map((d) => `#${d.id}`).join(", ")}`, text: `An earlier invoice has the same ${(dup[0].matched_on || []).includes("Goods receipt") ? "goods receipt and amount" : "vendor and invoice number"}. Delete this copy — or, if the earlier one is wrong, mark it as Exception.`, tab: null };
+  if (sapDup?.docs?.length && !invoice.sap_document_number)
+    return { tone: "bad", title: "Already in SAP", text: `SAP document ${sapDup.docs.map((d) => `${d.document}/${d.year} (${d.status})`).join(", ")} is the same invoice. Compare them in MIR4, then delete this copy.`, tab: null };
   if (invoice.status === "parked") {
     const wf = invoice.sap_wf_status;
     if (wf === "REJ") return { tone: "bad", title: "SAP approver rejected it", text: "Correct the invoice (see SAP Messages for the reason), then press Resubmit to SAP.", tab: "sap" };
@@ -439,6 +442,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
     ref?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const [dupInfo, setDupInfo] = useState(null);
+  const [sapDup, setSapDup] = useState(null);
   const [approvalSteps, setApprovalSteps] = useState([]);
   useEffect(() => {
     if (!invoice) {
@@ -1134,7 +1138,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
       {/* ── Next step: the one thing to do now, in words ── */}
       {(() => {
-        const step = nextStep({ invoice, dupInfo, isFV60, canEdit: canEditInvoice && !isSupplierViewer,
+        const step = nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit: canEditInvoice && !isSupplierViewer,
           approvalStep: pendingApproval?.stepName });
         if (!step) return null;
         return (
@@ -1166,9 +1170,16 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
       {/* ── Duplicate Warning ── */}
       <DuplicateWarningCard
         invoiceId={invoice.id}
-        refreshKey={`${invoice.matched_po_id}|${invoice.invoice_number}|${invoice.supplier_ntn}|${invoice.po_reference}`}
+        refreshKey={`${invoice.matched_po_id}|${invoice.invoice_number}|${invoice.supplier_ntn}|${invoice.po_reference}|${invoice.parking_gr_refs}|${invoice.total_amount}`}
         onResult={setDupInfo}
       />
+      {!isSupplierViewer && !isFV60 && invoice.matched_po_id && !invoice.sap_document_number && (
+        <SAPDuplicateCard
+          invoiceId={invoice.id}
+          refreshKey={`${invoice.matched_po_id}|${invoice.invoice_number}|${invoice.parking_gr_refs}|${invoice.total_amount}|${invoice.sap_layout}`}
+          onResult={setSapDup}
+        />
+      )}
 
       {/* ── Vendor NTN vs the SAP PO's vendor (client request): an error, never blocking ── */}
       {invoice.vendor_ntn_check?.status === "mismatch" && (

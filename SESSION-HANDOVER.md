@@ -22,6 +22,13 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **WHT rates (31 Dec):** the user supplied a Section 153 rate card for tax year 2026-27 (ICMA). It settles VI 4.5% (old) vs FB
   5.5% (current) and matches Lucky's newest codes; now in `wht_suggest.RATES_153`, to be replaced every July. FI should still
   confirm. Open: when K1 80% applies; a vendor active for one tax only. The card does not cover sales tax withholding.
+- **Client: "duplicate check not done" (31 Dec).** Both rules existed, but SAP was only checked at the park. Now the page flags
+  "Already in SAP" and Validate / approval are refused too; documents deleted in SAP (RBSTAT 2) no longer count. On AUP seen:
+  same vendor + number (VIM: invoice 69 vs #54; SAP: 1126). Still to test there: same GR + same amount.
+- **Point 1, NTN found (31 Dec):** it is in transaction BP, tab Additional Data (TaXPayer_NTN; 53000457 = 1363707-0), with
+  TaxPayer_CNIC, TaxPayer_Status (Filer / Non Filer), Title, Supplier Type. Screen program SAPLFS_BP_BDT_ADDITIONAL_DATA; labels
+  in TPZ18T. The table is not known yet (likely BP3100; user checks it in SE16N) and TMC_VIM may read none of the BP* tables:
+  Basis must give read access to it and TPZ18T, then `_fetch_vendor_master` / `vendors_by_ntn` must read it.
 - **Points 1 and 5, `sap_email_points.py` on AUP (31 Dec):** LFA1 STCD1..5 and STCEG are empty for 53001052, 53000457 and
   all 500 vendors sampled, so the NTN check is always "unknown" there (never blocks) and `freight_party()` finds no
   vendor by NTN. The NTN is probably in the BP tax numbers (`DFKKBPTAXNUM`), which TMC_VIM may not read; TFDIR and TOAOM

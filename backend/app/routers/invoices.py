@@ -1215,6 +1215,12 @@ async def update_invoice_status(
         duplicates = await find_key_duplicates(db, invoice)
         if duplicates:
             raise HTTPException(status_code=409, detail=duplicate_block_message(duplicates))
+        # ... nor one SAP already holds, however it got there (client 2026-11-27, point 2).
+        if principal.kind != "supplier":
+            from app.services.sap_duplicates import check_invoice, sap_block_message
+            in_sap = (await check_invoice(db, invoice))["docs"]
+            if in_sap:
+                raise HTTPException(status_code=409, detail=sap_block_message(in_sap))
 
     invoice.status = target.value
     await db.commit()

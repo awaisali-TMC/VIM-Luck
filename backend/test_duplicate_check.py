@@ -268,6 +268,16 @@ def test_gr_and_sap(client):
     sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", first)     # VIM forgets it; SAP still has it
     copy = ready(number)
     expect("VIM no longer knows the first one", _dups(client, copy).get("is_duplicate") is False)
+    s = client.get(f"/api/sap/invoices/{copy}/sap-duplicates").json()
+    expect("the page flags it before the park", len(s["docs"]) == 1 and s["docs"][0]["status"] == "parked"
+           and s["docs"][0]["why"] == "same vendor and reference", s)
+    sql("UPDATE invoices SET status = 'pending_processing' WHERE id = ?", copy)
+    r = client.patch(f"/api/invoices/{copy}/status", json={"status": "validated"})
+    expect(f"Validate is refused, the SAP document named (got {r.status_code})",
+           r.status_code == 409 and s["docs"][0]["document"] in r.text, r.text[:250])
+    sql("UPDATE invoices SET status = 'validated' WHERE id = ?", copy)
+    r = client.post(f"/api/approvals/invoice/{copy}/initiate")
+    expect(f"...and so is approval (got {r.status_code})", r.status_code == 409 and "SAP already has" in r.text, r.text[:250])
     r = park(copy)
     expect(f"same vendor + reference already in SAP -> refused, the document named (got {r.status_code})",
            r.status_code == 409 and "same vendor and reference" in r.text and "parked" in r.text, r.text[:250])
@@ -275,10 +285,16 @@ def test_gr_and_sap(client):
     expect("...and on the invoice's SAP Messages", runs and runs[0]["action"] == "duplicate", runs[:1])
     sql("UPDATE invoices SET is_deleted = 1 WHERE id = ?", copy)
     again = ready(f"GRD-{uuid.uuid4().hex[:6].upper()}")
+    s = client.get(f"/api/sap/invoices/{again}/sap-duplicates").json()
+    expect("same GRs and amount in SAP: flagged on the page too",
+           [d["why"] for d in s["docs"]] == ["same goods receipt and amount"], s)
     r = park(again)
     expect(f"another number, same GRs and gross already in SAP -> refused (got {r.status_code})",
            r.status_code == 409 and "same goods receipt and amount" in r.text, r.text[:250])
-    fake._store().execute("UPDATE RBKP SET STBLG = '5105999999'")
+    fake._store().execute("UPDATE RBKP SET RBSTAT = '2'")
+    expect("a document deleted in SAP does not count",
+           client.get(f"/api/sap/invoices/{again}/sap-duplicates").json()["docs"] == [])
+    fake._store().execute("UPDATE RBKP SET RBSTAT = 'A', STBLG = '5105999999'")
     r = park(again)
     expect(f"once the SAP document is reversed -> parks (got {r.status_code})", r.status_code == 200, r.text[:250])
     client.post(f"/api/sap/invoices/{again}/unpark")
@@ -292,6 +308,8 @@ def test_gr_and_sap(client):
     sd.find_in_sap = refuse
     try:
         last = ready(f"GRE-{uuid.uuid4().hex[:6].upper()}", amount=1)
+        s = client.get(f"/api/sap/invoices/{last}/sap-duplicates").json()
+        expect("the page says SAP could not be checked, nothing blocked", s["docs"] == [] and "RBKP" in (s["problem"] or ""), s)
         r = park(last)
         runs = client.get(f"/api/invoices/{last}").json().get("sap_messages") or []
         expect(f"the park goes on (got {r.status_code})", r.status_code == 200, r.text[:200])

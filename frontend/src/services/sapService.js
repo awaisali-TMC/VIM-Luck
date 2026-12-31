@@ -33,6 +33,12 @@ export async function getInvoiceWHT(invoiceId, { incomeTax, salesTax } = {}) {
   return response.data;
 }
 
+export async function fetchSapDuplicates(invoiceId) {
+  // SAP's own documents (parked or posted) this invoice would duplicate: {docs, problem}
+  const response = await api.get(`${BASE}/invoices/${invoiceId}/sap-duplicates`);
+  return response.data;
+}
+
 export async function attachScanToSAP(invoiceId) {
   // Put the invoice's scan on its SAP document and POs (only what is still missing).
   const response = await api.post(`${BASE}/invoices/${invoiceId}/attach-scan`);

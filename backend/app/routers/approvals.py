@@ -209,6 +209,10 @@ async def initiate_invoice_approval(
     duplicates = await find_key_duplicates(db, invoice)
     if duplicates:
         raise HTTPException(status_code=409, detail=duplicate_block_message(duplicates))
+    from app.services.sap_duplicates import check_invoice, sap_block_message
+    in_sap = (await check_invoice(db, invoice))["docs"]
+    if in_sap:
+        raise HTTPException(status_code=409, detail=sap_block_message(in_sap))
 
     request = await initiate_approval(db, invoice_id, user.id, user.display_name)
 

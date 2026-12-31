@@ -4,11 +4,15 @@ holds, parked or posted, by any route (VIM, MIR7, MIRO).
 (a) same vendor + same reference: RBKP `LIFNR` + `XBLNR`;
 (b) same goods receipt + same amount: RSEG rows referencing the GR
     (`LFBNR`/`LFGJA`/`LFPOS`) whose document (RBKP `RMWWR`) has the same gross.
-Reversed documents (`STBLG` filled) do not count. Read with RFC_READ_TABLE; the
+Reversed (`STBLG` filled) and deleted (`RBSTAT` 2) documents do not count. Read with RFC_READ_TABLE; the
 caller decides what an unreadable table means (VIM goes on and says so).
 Field names are SAP standard but **not yet verified on AUP**.
 """
+import asyncio
+import json
 import logging
+
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +56,7 @@ def find_in_sap(vendor: str, reference: str, company_code: str, gr_keys: list[st
     sap.connect()
     try:
         def keep(r, why):
-            if r.get("STBLG") or r["BELNR"].lstrip("0") == own:
+            if r.get("STBLG") or r.get("RBSTAT") == "2" or r["BELNR"].lstrip("0") == own:
                 return
             found.setdefault((r["BELNR"], r["GJAHR"]), {
                 "document": r["BELNR"], "year": r["GJAHR"], "status": STATUS.get(r.get("RBSTAT", ""), "parked"),
@@ -79,6 +83,39 @@ def find_in_sap(vendor: str, reference: str, company_code: str, gr_keys: list[st
     out = list(found.values())
     logger.info("SAP duplicates of %s/%s (GRs %s, %s): %s", vendor, ref, gr_keys, gross, out)
     return out
+
+
+async def check_invoice(db, invoice) -> dict:
+    """{docs, problem}: SAP documents a not yet parked invoice would duplicate, from what VIM knows now
+    (matched PO's vendor, ticked goods receipts, invoice total). Shown on the page and checked before
+    Validate / approval; the park repeats it with exactly what it sends. Never raises: when SAP can't
+    be read, `problem` says so and nothing is blocked."""
+    from app.models.purchase_order import PurchaseOrder
+    nothing = {"docs": [], "problem": None}
+    if not (settings.SAP_ENABLED and settings.SAP_DUPLICATE_CHECK) or invoice.sap_document_number:
+        return nothing
+    po = await db.get(PurchaseOrder, invoice.matched_po_id) if invoice.matched_po_id else None
+    vendor = (invoice.sap_vendor_number or "").strip()
+    if not vendor and po and invoice.sap_layout != "delivery":     # a freight invoice may be another vendor's
+        vendor = (po.sap_vendor_number or "").strip()
+    try:
+        grs = json.loads(invoice.parking_gr_refs) if invoice.parking_gr_refs else []
+    except (TypeError, ValueError):
+        grs = []
+    if invoice.sap_layout == "delivery":
+        grs = []                                                   # its goods invoice bills the same GRs
+    if not (vendor and (invoice.invoice_number or "").strip()) and not grs:
+        return nothing
+    company = (invoice.sap_company_code or (po.company_code if po else "") or "").strip()
+    try:
+        docs = await asyncio.to_thread(find_in_sap, vendor, invoice.invoice_number or "", company, grs,
+                                       float(invoice.total_amount or 0))
+    except Exception as exc:
+        from app.services.sap_entry import read_problem
+        logger.warning("Duplicate check in SAP not possible for invoice %s: %s", invoice.id, exc)
+        return {"docs": [], "problem": read_problem(
+            "The duplicate check in SAP (existing documents of this invoice)", "RBKP / RSEG", exc)}
+    return {"docs": docs, "problem": None}
 
 
 def sap_block_message(docs: list[dict]) -> str:
