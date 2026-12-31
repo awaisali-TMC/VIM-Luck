@@ -29,7 +29,7 @@ def _own_environment():
         env["LD_LIBRARY_PATH"] = ":".join(p for p in (str(sdk / "lib"), env.get("LD_LIBRARY_PATH")) if p)
     venv = HERE / ".venv" / "bin" / "python"
     python = str(venv) if venv.exists() else sys.executable
-    os.execve(python, [python, str(HERE / "sap_wf_today.py"), *sys.argv[1:]], env)
+    os.execve(python, [python, os.path.abspath(sys.argv[0]), *sys.argv[1:]], env)
 
 
 def read_table(sap, table, where, fields):

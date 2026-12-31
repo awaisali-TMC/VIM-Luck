@@ -15,6 +15,12 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   ABAP's VALIDATE check also covers CREATE1. Keep `SAP_SIMULATE_ENABLED=true`. Run since 24 Nov the script lists ~49
   rows, so it does read the log. Five have no RBKP document (`5105660704`-`707` of 28 Nov, `5105660735` of 23 Dec, all
   REJ): older than Check in SAP (built 29 Dec), so not from it; probably rejected documents that were deleted.
+- **Point 3 built without the client's code list:** the WHT card says per code whether it fits (goods/service, filer or
+  not), read from the code names, and "Use suggestion" fills the ticks (`services/wht_suggest.py`). To confirm with
+  FI/client: VI 4.5% or FB 5.5%; when K1 80% applies; a vendor active for only one of the two taxes (now: user decides);
+  and that SAP drops an unticked type (WITHTAXDATA has never been checked on AUP).
+- **Points 1 and 5:** run `python3 backend/sap_email_points.py 53001052 <other vendors>` on LAN (read-only). It shows where
+  the vendors' NTN is, which archive FMs are remote-enabled, and whether BUS2081 / BUS2012 have a document type.
 - `6658bb6`: WHT estimates on the sales tax (V1) use SAP's calculated tax when Calculate Tax is on.
 - That vendor's BP has 9 WHT types for goods and services, filer and non-filer; all apply unless unticked (point 3).
 - Offered, not decided: let one ticked GR be billed partly (now ticked GRs must equal the billed quantity).

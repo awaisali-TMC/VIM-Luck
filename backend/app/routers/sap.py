@@ -967,13 +967,39 @@ async def get_invoice_delivery_costs(invoice_id: int, db: AsyncSession = Depends
             "party": party, "party_problem": party_problem}
 
 
+async def _invoice_supply_kind(db, inv) -> str | None:
+    """"goods" / "service" from the PO items the invoice bills; None = both, or not readable."""
+    if inv.sap_layout == "delivery":
+        return "service"                      # freight
+    from app.services.gr_suggest import billed_by_po_item
+    from app.services.invoice_pos import invoice_po_ids
+    from app.services.multi_po import load_pos
+    from app.services.wht_suggest import read_item_kinds
+    full = (await db.execute(select(Invoice).options(selectinload(Invoice.line_items))
+                             .where(Invoice.id == inv.id))).scalar_one()
+    kinds: set[str] = set()
+    try:
+        for p in await load_pos(db, invoice_po_ids(inv)):
+            by_item = await asyncio.to_thread(read_item_kinds, p.po_number)
+            billed = await billed_by_po_item(db, full, p)
+            kinds |= {k for item, k in by_item.items() if not billed or item in billed}
+    except Exception:
+        logger.warning("Goods / service not read for invoice %s", inv.id, exc_info=True)
+        return None
+    return kinds.pop() if len(kinds) == 1 else None
+
+
 @router.get("/invoices/{invoice_id}/wht")
-async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db)):
+async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db), suggest: bool = False,
+                          it_status: str | None = None, st_status: str | None = None):
     """Observation G: the vendor's withholding tax from its BP (LFBW, live from
     SAP) for the invoice's matched PO vendor and company code, the invoice's
     own override (sap_wht) and an estimate of each WHT amount on the net or the
     sales tax (SAP calculates the real amount when parking). Only types the
-    vendor is subject to; the others are listed in not_subject."""
+    vendor is subject to; the others are listed in not_subject.
+
+    suggest=true also says which of them fit this invoice (services/wht_suggest.py);
+    it_status / st_status are the vendor's ATL statuses the page already has."""
     from app.services.lucky_wht_codes import wht_base_kind, wht_code_info
     inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
     if not inv:
@@ -1036,6 +1062,14 @@ async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db)):
     # Only the types the vendor is subject to (LFBW-WT_SUBJCT = X).
     resp["vendor_wht"] = [r for r in rows if r["subject"]]
     resp["not_subject"] = [{"wht_type": r["wht_type"], "name": r["name"]} for r in rows if not r["subject"]]
+    if suggest and resp["vendor_wht"]:
+        from app.services import wht_suggest
+        kind = await _invoice_supply_kind(db, inv)
+        individual = len("".join(c for c in (inv.supplier_ntn or "") if c.isdigit())) == 13
+        fits = wht_suggest.suggest(resp["vendor_wht"], kind, it_status, st_status, individual)
+        for r in resp["vendor_wht"]:
+            r.update(fits[r["wht_type"]])
+        resp["supply_kind"], resp["filer"] = kind, wht_suggest.filer_status(it_status, st_status)
     return resp
 
 

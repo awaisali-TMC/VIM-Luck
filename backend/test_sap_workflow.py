@@ -955,6 +955,34 @@ def test_wht(client):
     expect("named from Lucky's WHT list, with an estimate", "goods" in (vg.get("name") or "").lower()
            and vg.get("estimate") == round(3700000 * 0.04, 2), vg)
 
+    # Which of them fit this invoice (client email 27 Nov, point 3)
+    expect("no suggestion unless asked", "fits" not in vg and "supply_kind" not in body, vg)
+    s = client.get(f"/api/sap/invoices/{inv}/wht", params={"suggest": True, "it_status": "active", "st_status": "active"}).json()
+    fits = {w["wht_type"]: w["fits"] for w in s["vendor_wht"]}
+    expect("goods PO, filer: goods code applies, service code does not, K1 is left to the user",
+           (s.get("supply_kind"), s.get("filer")) == ("goods", "filer") and fits == {"VG": "yes", "VN": "no", "K1": "unsure"},
+           (s.get("supply_kind"), s.get("filer"), fits))
+    s = client.get(f"/api/sap/invoices/{inv}/wht", params={"suggest": True}).json()
+    expect("no FBR answer -> the filer code is left to the user", s["filer"] is None
+           and {w["wht_type"]: w["fits"] for w in s["vendor_wht"]}["VG"] == "unsure", s["vendor_wht"])
+    expect("the suggestion alone changes nothing", _detail(client, inv).get("sap_wht") is None)
+    from app.services import wht_suggest as ws
+    from app.services.lucky_wht_codes import PK_WHT_CODES as _codes
+    names = {c: n for _t, c, n, _r in _codes}
+    uat = [{"wht_type": c, "name": names[c]} for c in ("VP", "VI", "KR", "V5", "KW", "FB", "V3", "FN", "V1")]
+    got = ws.suggest(uat, "goods", "active", "active")
+    expect("vendor with 9 codes, goods + filer: V1 applies, VI or FB is a choice, the rest do not",
+           got["V1"]["fits"] == "yes" and got["VI"]["pick_one"] == got["FB"]["pick_one"] == ["VI", "FB"]
+           and all(got[c]["fits"] == "no" for c in ("VP", "KR", "V5", "KW", "V3", "FN")), got)
+    got = ws.suggest(uat, "goods", "not_found", "not_found")
+    expect("goods + non-filer, not registered: KW and V3 apply", got["KW"]["fits"] == got["V3"]["fits"] == "yes"
+           and got["VI"]["fits"] == got["V1"]["fits"] == "no", got)
+    expect("filer for one tax only -> not decided", ws.filer_status("active", "not_found") is None
+           and ws.filer_status("active", "unknown") is None)
+    expect("service = material group 999 or item category D / 9", ws.is_service_item("000000999", "0")
+           and ws.is_service_item("", "9") and ws.is_service_item("", "D") and not ws.is_service_item("0401", "0"))
+    expect("the service PO is read as a service", set(ws.read_item_kinds("4700009001").values()) == {"service"})
+
     p = _park(client, inv)
     kw = next(k for n, k in _calls if n == "BAPI_INCOMINGINVOICE_PARK")
     expect("no override -> no WITHTAXDATA (SAP uses the BP)", p.status_code == 200

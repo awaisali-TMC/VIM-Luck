@@ -1521,7 +1521,8 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
       {/* Withholding tax (observation G): vendor BP WHT, changeable per invoice */}
       {!editing && !isFV60 && invoice.matched_po_id && (
-        <WithholdingTaxCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch} />
+        <WithholdingTaxCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch}
+          incomeTax={fbrInfo?.income_tax?.status} salesTax={fbrInfo?.sales_tax?.status} />
       )}
 
       {/* GR-wise parking (observation F): pick the goods receipts to park against */}
