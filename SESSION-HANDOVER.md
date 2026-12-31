@@ -27,6 +27,8 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   same vendor + number (VIM: invoice 69 vs #54; SAP: 1126). Still to test there: same GR + same amount.
 - **Tried and taken back (31 Dec):** same number on a different GR = warning only (`7ff889b`, reverted at the user's request).
   On AUP it let through 1104, a bill already posted twice in SAP. Rule (a) blocks again whatever the GR.
+- **Entry Preview is called Simulate** (client's wish) and one click shows the entry and then SAP's answer; the separate
+  "Check in SAP" button is gone. Seen on AUP: 42.138 of a 70 M receipt passes SAP's check with no GR ticked.
 - **Point 1, NTN found (31 Dec):** it is in transaction BP, tab Additional Data (TaXPayer_NTN; 53000457 = 1363707-0), with
   TaxPayer_CNIC, TaxPayer_Status (Filer / Non Filer), Title, Supplier Type. Screen program SAPLFS_BP_BDT_ADDITIONAL_DATA; labels
   in TPZ18T. The table is not known yet (likely BP3100; user checks it in SE16N) and TMC_VIM may read none of the BP* tables:

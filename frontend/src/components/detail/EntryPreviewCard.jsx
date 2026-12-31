@@ -15,15 +15,18 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
   const [entry, setEntry] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [check, setCheck] = useState(null);      // SAP's answer to "Check in SAP"
+  const [check, setCheck] = useState(null);      // SAP's own answer
   const [checking, setChecking] = useState(false);
   const fmt = (n) => (n == null ? "" : Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
   const show = async () => {
     setBusy(true);
     setError(null);
+    setCheck(null);
+    let built = null;
     try {
-      setEntry(await previewInvoiceEntry(invoice.id, lineItemIds));
+      built = await previewInvoiceEntry(invoice.id, lineItemIds);
+      setEntry(built);
     } catch (err) {
       const d = err.response?.data?.detail;
       setEntry(null);
@@ -31,6 +34,8 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
     } finally {
       setBusy(false);
     }
+    // One click, as in SAP: the entry first, then SAP's own answer under it.
+    if (built?.sap_check_available) await checkInSAP();
   };
 
   // SAP's own posting checks (CREATE1 with BKTXT = VALIDATE, rolled back).
@@ -52,7 +57,7 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
     <Card
       title="Simulate"
       subtitle="Vendor line, PO lines, tax and withholding tax that would go to SAP — before parking"
-      action={<Button size="xs" variant="secondary" onClick={show} disabled={busy}>{busy ? "Simulating…" : entry ? "Simulate again" : "Simulate"}</Button>}
+      action={<Button size="xs" variant="secondary" onClick={show} disabled={busy || checking}>{busy || checking ? "Simulating…" : entry ? "Simulate again" : "Simulate"}</Button>}
     >
       {error && <div className="bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
       {busy && !entry && <SkeletonTable rows={4} cols={6} />}
@@ -117,10 +122,8 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
           )}
           {entry.sap_check_available && (
             <div className="mt-3 border-t border-neutral-100 pt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs text-neutral-500">SAP's own posting checks (nothing is saved in SAP)</span>
-                <Button size="xs" onClick={checkInSAP} disabled={checking}>{checking ? "Asking SAP…" : "Check in SAP"}</Button>
-              </div>
+              <span className="text-2xs text-neutral-500">SAP's own posting checks (nothing is saved in SAP)</span>
+              {checking && <div className="mt-2 text-2xs text-neutral-500 animate-pulse">Asking SAP…</div>}
               {check && (
                 <div className={`mt-2 text-2xs rounded-md px-3 py-2 border ${check.ok
                   ? "bg-success-bg border-success-base text-success-dark" : "bg-danger-bg border-danger-base text-danger-dark"}`}>
