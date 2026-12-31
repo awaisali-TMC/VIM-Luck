@@ -11,9 +11,10 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   balanced entry; SAP answered "would post this invoice: no errors" (`SAP_SIMULATE_ENABLED=true` on LAN).
 - **SAP duplicate check works on AUP**: `1126` was refused (same vendor + reference in RBKP). After Check in SAP the
   preview of `1126-T1` still passed that check, so RBKP kept no document of the simulation.
-- **Still open for point 4:** did CREATE1 + VALIDATE start a workflow? On LAN run `python3 backend/sap_wf_today.py`
-  (read-only; lists ZMIR7_WF_LOG rows and marks those without an RBKP document). Compare the times too: a rolled-back
-  document number can be used again. Until then do not press Check in SAP repeatedly.
+- **Point 4 done:** `backend/sap_wf_today.py` on LAN after Check in SAP (31 Dec) shows no workflow for that day, so
+  ABAP's VALIDATE check also covers CREATE1. Keep `SAP_SIMULATE_ENABLED=true`. Run since 24 Nov the script lists ~49
+  rows, so it does read the log. Five have no RBKP document (`5105660704`-`707` of 28 Nov, `5105660735` of 23 Dec, all
+  REJ): older than Check in SAP (built 29 Dec), so not from it; probably rejected documents that were deleted.
 - `6658bb6`: WHT estimates on the sales tax (V1) use SAP's calculated tax when Calculate Tax is on.
 - That vendor's BP has 9 WHT types for goods and services, filer and non-filer; all apply unless unticked (point 3).
 - Offered, not decided: let one ticked GR be billed partly (now ticked GRs must equal the billed quantity).
