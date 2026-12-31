@@ -872,16 +872,31 @@ async def _invoice_party(inv: Invoice, company_code: str | None, po_vendor: str 
                                    company_code or "", po_vendor or "", cost_vendors)
 
 
-async def _attach_scan(db, inv) -> dict:
-    """Put the invoice's scan on its SAP document and POs; the outcome is kept on the invoice."""
+async def _attach_scan(db, inv, just_parked: bool = False) -> dict:
+    """Put the invoice's scan on its SAP document and POs; the outcome is kept on the invoice.
+    Right after a park VIM's POs are the document's. Later they can differ (re-matched since),
+    so the POs are then read from SAP's document."""
     from app.services import sap_attach
     from app.services.invoice_pos import invoice_po_ids
     pos = (await db.execute(select(PurchaseOrder.id, PurchaseOrder.po_number)
                             .where(PurchaseOrder.id.in_(invoice_po_ids(inv) or [-1])))).all()
+    numbers, unread = [p.po_number for p in pos], None
+    if not just_parked:
+        from app.services.sap_entry import document_pos
+        try:
+            numbers = await asyncio.to_thread(document_pos, inv.sap_document_number, inv.sap_fiscal_year or "")
+            if not numbers:
+                unread = "SAP shows no PO on this document, so the scan was not put on a PO."
+        except Exception:
+            logger.exception("POs of SAP document %s not read", inv.sap_document_number)
+            numbers, unread = [], "Could not read this document's PO from SAP, so the scan was not put on a PO."
     state = await asyncio.to_thread(
         sap_attach.attach_invoice_scan, inv.stored_filepath or "", inv.original_filename or "",
         inv.invoice_number or str(inv.id), inv.sap_document_number, inv.sap_fiscal_year or "",
-        [p.po_number for p in pos], sap_attach.load(inv))
+        numbers, sap_attach.load(inv))
+    state["pos"] = None if unread else [n.strip().zfill(10) for n in numbers]
+    if unread:
+        state["problems"] = state["problems"] + [unread]
     inv.sap_scan = json.dumps(state)
     await db.commit()
     return state
@@ -2231,7 +2246,7 @@ async def post_invoice_to_sap_endpoint(
     # so whatever happens here never fails it; the page shows it with a retry.
     if settings.SAP_ATTACH_SCAN:
         try:
-            await _attach_scan(db, invoice)
+            await _attach_scan(db, invoice, just_parked=True)
         except Exception:
             logger.exception("Scan of invoice %s not attached in SAP", invoice.id)
             await db.rollback()

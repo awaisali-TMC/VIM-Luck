@@ -37,6 +37,11 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **Point 5 works on AUP (31 Dec, first try):** invoice 60's scan was attached to 5105660701/2027 and PO 1010026689
   (`SAP_ATTACH_SCAN=true` on LAN, so every park now sends its scan). Still to see: the PDF opens in MIR4 / ME23N; Basis
   has not yet said that PDFs in SAP's database are fine (if not, set it to false).
+- **Found on invoice 60:** SAP's document is on PO 1010027885 (6 GRs) but VIM's matched PO is 1010026689 (most likely
+  re-matched after the park), so the scan went on the wrong PO too. Fixed in code: a parked invoice can only be matched to a
+  PO on SAP's document; the scan button reads the POs from RSEG and the card flags a wrong link. On LAN after pull + restart:
+  invoice 60 -> **Check PO**, match it to 1010027885, delete the scan from PO 1010026689 in ME23N.
+- Entry in SAP (parked: RBKP + RSEG) works on AUP; the posted part (BKPF/BSEG/WITH_ITEM) still needs a posted invoice.
 - **TMC_VIM can now read** RSEG, BKPF, BSEG, WITH_ITEM, EKBZ, T100, EKKN, LFB1, BUT000, BUT0ID, CVI_VEND_LINK, TFDIR, TOAOM.
   Still unproven: `ZINI_VERIFY`, and `ztmc_login` from the LAN box.
 - **Point 1:** the BP number equals the vendor number; neither vendor has an NTN in LFA1, DFKKBPTAXNUM or BUT0ID (its HCM001 /

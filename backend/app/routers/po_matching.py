@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -6,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import settings
 from app.database import get_db
 from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.purchase_order import (
@@ -34,7 +36,30 @@ async def trigger_po_match(
     db: AsyncSession = Depends(get_db),
 ):
     """Match the invoice to its (first) PO. Further POs: POST .../extra-pos."""
+    await _refuse_other_po_in_sap(invoice_id, req.po_id, db)
     return await _match(invoice_id, req, db, primary=True)
+
+
+async def _refuse_other_po_in_sap(invoice_id: int, po_id: int, db: AsyncSession) -> None:
+    """Once in SAP the PO is fixed: only the PO on SAP's own document may be matched
+    (that also repairs an invoice re-matched after its park, before this check existed)."""
+    from app.routers.invoices import _locked_in_sap
+    invoice = await db.get(Invoice, invoice_id)
+    if not invoice or not _locked_in_sap(invoice) or invoice.matched_po_id == po_id:
+        return
+    po = await db.get(PurchaseOrder, po_id)
+    in_sap: list[str] = []
+    if settings.SAP_ENABLED:
+        from app.services.sap_entry import document_pos
+        try:
+            in_sap = await asyncio.to_thread(document_pos, invoice.sap_document_number, invoice.sap_fiscal_year or "")
+        except Exception:
+            logger.exception("POs of SAP document %s not read", invoice.sap_document_number)
+    if po and _norm(po.po_number) in {_norm(n) for n in in_sap}:
+        return
+    raise HTTPException(status_code=409, detail=(
+        "The invoice is in SAP" + (f" on PO {', '.join(in_sap)}" if in_sap else "")
+        + "; its PO can't be changed here. Unpark it first to use another PO."))
 
 
 async def _match(invoice_id: int, req: TriggerMatchRequest, db: AsyncSession, primary: bool = True):

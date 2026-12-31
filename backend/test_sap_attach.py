@@ -4,6 +4,7 @@ retry adds only what is missing. Offline, fake SAP, own DB and upload dir.
 
     py -3 backend/test_sap_attach.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -131,6 +132,32 @@ def run(client):
            and len(rows("SELECT 1 FROM FAKE_ATTACHMENT")) == 1
            and len(rows("SELECT 1 FROM SRGBTBREL WHERE TYPEID_A = 'BUS2012'")) == 1
            and len(rows(f"SELECT 1 FROM SRGBTBREL WHERE INSTID_A = '{new}2026'")) == 1, p.text[:200])
+
+    print("\nRE-MATCHED AFTER THE PARK (seen on AUP: SAP on one PO, VIM on another)")
+    other = client.post("/api/sap/pos/4500009006/sync").json().get("po_id")
+    r = client.post(f"/api/po-matching/invoices/{i}/match", json={"po_id": other})
+    expect("another PO is refused, SAP's PO is named", r.status_code == 409 and "4500009001" in r.json()["detail"], r.text[:200])
+    expect("the same PO can be matched again", client.post(f"/api/po-matching/invoices/{i}/match", json={"po_id": _po["id"]}).status_code == 200)
+
+    async def rematch():                        # as it was before the check existed
+        from app.database import async_session
+        from app.models.invoice import Invoice
+        async with async_session() as db:
+            inv = await db.get(Invoice, i)
+            state = json.loads(inv.sap_scan)
+            state["links"] = [x for x in state["links"] if x["type"] == "BUS2081"] + [
+                {"type": "BUS2012", "key": "4500009006", "label": "PO 4500009006"}]
+            state.pop("pos")
+            inv.sap_scan, inv.matched_po_id = json.dumps(state), other
+            await db.commit()
+    client.portal.call(rematch)
+    r = client.post(f"/api/sap/invoices/{i}/attach-scan").json()
+    s = scan(client, i)
+    expect("the button uses SAP's PO, and the wrong link can be told apart", not r["problems"] and s["pos"] == ["4500009001"]
+           and {x["key"] for x in s["links"] if x["type"] == "BUS2012"} == {"4500009001", "4500009006"}, s)
+    r = client.post(f"/api/po-matching/invoices/{i}/match", json={"po_id": _po["id"]})
+    expect("matching SAP's PO repairs the invoice", r.status_code == 200
+           and client.get(f"/api/invoices/{i}").json()["matched_po_id"] == _po["id"], r.text[:200])
 
     print("\nSAP REFUSES")
     _refuse.add("SO_DOCUMENT_INSERT_API1")

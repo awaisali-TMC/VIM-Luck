@@ -47,6 +47,20 @@ def read_problem(label: str, table: str, exc: Exception) -> str:
     return f"{label} could not be read from SAP (table {table}): {_why(exc)}"
 
 
+def document_pos(document: str, year: str) -> list[str]:
+    """The POs an invoice document really carries in SAP (RSEG). VIM's matched PO can differ
+    when the invoice was re-matched after its park. Raises when SAP can't be read."""
+    from app.services.sap_invoice_post import _get_connector
+    sap = _get_connector()
+    sap.connect()
+    try:
+        found = _read(sap, "RSEG", [f"BELNR = '{(document or '').strip().zfill(10)}' ",
+                                    f"AND GJAHR = '{(year or '').strip()}' "], ["EBELN"])
+    finally:
+        sap.disconnect()
+    return list(dict.fromkeys(r["EBELN"] for r in found if r["EBELN"]))
+
+
 def read_entry(document: str, year: str, company_code: str) -> dict:
     from app.services.sap_invoice_post import _get_connector
     doc = (document or "").strip().zfill(10)
