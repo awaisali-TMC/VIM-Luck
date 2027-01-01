@@ -155,6 +155,8 @@ class Settings(BaseSettings):
     # SAP does not withhold unless the codes are sent (seen on AUP 2026-12-31), so an
     # invoice whose vendor has WHT types is not parked until the user has chosen them.
     WHT_CHOICE_REQUIRED: bool = True
+    # Client 2027-01-01: goods from a supplier that is not active for Sales Tax (FBR) are not parked.
+    SALES_TAX_ACTIVE_REQUIRED: bool = True
     SAP_DUPLICATE_CHECK: bool = True
     # HEADER_TXT (BKTXT) sent by the dry run (validate = park + rollback). Lucky's
     # ABAP team (2026-11-20): when BKTXT says this, ZMIR7_PARK raises no workflow

@@ -834,7 +834,18 @@ async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, compa
         note = "The PO's account assignment (EKKN) could not be read: " + " ".join(f"{type(exc).__name__}: {exc}".split())[:200]
         logger.warning("EKKN not read for invoice %s preview: %s", invoice.id, exc)
     if not note and not assignments:
-        note = "The PO items have no account assignment in SAP (stock items): SAP posts them to GR/IR clearing."
+        note = "Stock items have no cost center in SAP: the invoice clears the GR/IR account of their goods receipt."
+    gl = None
+    try:
+        from app.services import gl_accounts
+        gl = await asyncio.to_thread(
+            gl_accounts.read, vendor_number=vendor_number, company_code=company_code,
+            items=[((li.get("po_number") or po.po_number), int(li.get("po_item") or 0), bool(li.get("cond_type")))
+                   for li in items],
+            tax_codes=[*(k for k, v in tax_by_code.items() if v), *([li.get("tax_code") for li in items] if calc_tax else [])])
+    except Exception as exc:
+        gl = {"problems": ["The GL accounts could not be read from SAP."]}
+        logger.warning("GL accounts not read for invoice %s preview: %s", invoice.id, exc)
     wht, wht_note = [], None
     try:
         w = await get_invoice_wht(invoice.id, db)
@@ -855,7 +866,7 @@ async def _entry_preview(db, invoice, po, sap_po, vendor_number, diff_inv, compa
         vendor_number=vendor_number, vendor_name=name, company_code=company_code, currency=currency,
         reference=invoice.invoice_number or "", document_date=invoice.invoice_date or "", posting_date=posting_date or "",
         items=items, default_po=po.po_number, tax_by_code=dict(tax_by_code), tax_amount=tax_amount, gross=gross,
-        calc_tax=calc_tax, wht=wht, wht_note=wht_note, assignments=assignments, assignment_note=note)}
+        calc_tax=calc_tax, wht=wht, wht_note=wht_note, assignments=assignments, assignment_note=note, gl=gl)}
 
 
 def _other_vendor(cost_vendor: str, vendor_number: str | None) -> bool:
@@ -932,6 +943,18 @@ async def get_invoice_sap_duplicates(invoice_id: int, db: AsyncSession = Depends
         raise HTTPException(status_code=404, detail="Invoice not found")
     from app.services.sap_duplicates import check_invoice
     return await check_invoice(db, inv)
+
+
+@router.get("/invoices/{invoice_id}/sales-tax-check")
+async def get_invoice_sales_tax_check(invoice_id: int, db: AsyncSession = Depends(get_db),
+                                      user: InternalUser = Depends(get_current_internal_user)):
+    """Client 2027-01-01: whether the supplier is active for Sales Tax (else the invoice can't be parked), and
+    whether a goods invoice carries 18%."""
+    inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    from app.services.sales_tax_check import check
+    return await check(db, inv, want_kind=True)
 
 
 @router.get("/invoices/{invoice_id}/sap-entry")
@@ -1053,7 +1076,8 @@ async def _invoice_supply_kind(db, inv) -> str | None:
 
 @router.get("/invoices/{invoice_id}/wht")
 async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db), suggest: bool = False,
-                          it_status: str | None = None, st_status: str | None = None):
+                          it_status: str | None = None, st_status: str | None = None,
+                          category: str | None = None):
     """Observation G: the vendor's withholding tax from its BP (LFBW, live from
     SAP) for the invoice's matched PO vendor and company code, the invoice's
     own override (sap_wht) and an estimate of each WHT amount on the net or the
@@ -1061,7 +1085,8 @@ async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db), s
     vendor is subject to; the others are listed in not_subject.
 
     suggest=true also says which of them fit this invoice (services/wht_suggest.py);
-    it_status / st_status are the vendor's ATL statuses the page already has."""
+    it_status / st_status are the vendor's ATL statuses and category its FBR taxpayer category, which the page
+    already has."""
     from app.services.lucky_wht_codes import wht_base_kind, wht_code_info
     inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
     if not inv:
@@ -1128,11 +1153,12 @@ async def get_invoice_wht(invoice_id: int, db: AsyncSession = Depends(get_db), s
     if suggest and resp["vendor_wht"]:
         from app.services import wht_suggest
         kind = await _invoice_supply_kind(db, inv)
-        individual = len("".join(c for c in (inv.supplier_ntn or "") if c.isdigit())) == 13
-        fits = wht_suggest.suggest(resp["vendor_wht"], kind, it_status, st_status, individual)
+        party = wht_suggest.vendor_party(category, inv.supplier_ntn)
+        fits = wht_suggest.suggest(resp["vendor_wht"], kind, it_status, st_status, party)
+        resp["missing_code"] = wht_suggest.missing_code(resp["vendor_wht"], fits, kind, it_status, party)
         for r in resp["vendor_wht"]:
             r.update(fits[r["wht_type"]])
-        resp["supply_kind"], resp["filer"] = kind, wht_suggest.filer_status(it_status, st_status)
+        resp["supply_kind"], resp["filer"], resp["party"] = kind, wht_suggest.filer_status(it_status), party
     return resp
 
 
@@ -1585,6 +1611,12 @@ async def post_invoice_to_sap_endpoint(
             invoice.warnings = json.dumps(warns)
             await db.commit()
         raise HTTPException(status_code=422, detail=msg)
+
+    # Client (2027-01-01): a supplier not active for Sales Tax is not parked, in any mode.
+    from app.services.sales_tax_check import check as sales_tax_check
+    st = await sales_tax_check(db, invoice)
+    if st["blocked"]:
+        raise HTTPException(status_code=422, detail=st["message"])
 
     # ── No-SAP instance (e.g. Martin Dow demo): assume the SAP process ──
     # Skip PO-in-SAP lookup and the live BAPI call entirely.

@@ -12,6 +12,17 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   (not clicked). New test `backend/test_analytics.py`.
 - **January 2027 is open in AUP** since 1 Jan: Simulate on invoice 68 first got M8 535 (period closed), then, once it was
   opened, no errors with posting date 01.01.2027 and FB. Invoice 68 now has FB and that date saved; not parked.
+- **Client's tax rules, built (1 Jan):** goods = 18% (`2I` suggested, other rates warned); WHT on goods: company 5%, individual
+  5.5%, not active for income tax = double; supplier not active for Sales Tax = not parked (goods only; FBR no record
+  counts as not active). To confirm: service suppliers exempt; "not on ATL" = inactive. Still open with FI: V1, K1.
+- **Invoice page order (user, 1 Jan):** 1 PO Matching, 2 Goods receipts / freight, 3 Withholding tax, 4 SAP fields, 5 Simulate, numbered,
+  with a "Next step" bar under a matched PO, so the user only goes down. Freight is still chosen in step 4 (Items to park).
+- **Simulate shows GL accounts** (`services/gl_accounts.py`): vendor LFB1-AKONT, GR/IR from the receipt's own FI document
+  (BKPF AWTYP MKPF -> BSEG KTOSL WRX), input tax T030K, names SKAT. Offline only. TMC_VIM's access to T030K / SKAT / T001 is unknown.
+- **#71 (1104-b) parked as 5105660765/2027:** MIR4 lists all the vendor's WHT codes with FB's base and amount empty. Open: does
+  SAP fill them at posting? Waiting for Simulate in MIR4 and the saved WHT rows. Do not post or approve.
+- **Point 7 test:** POs 1120020508 (hose 70 x 6,750) and 1120020510 (cable 49 x 3,050), same vendor; need GRs, then a TEST PDF.
+- **SRB status (user asked, not built):** e.srb.gos.pk search page has no captcha; ASP.NET form by SNTN or CNIC. No search was made.
 - Invoice 68 has a misread vendor NTN (1363107, should be 1363707). `DEMO-…` test invoices are still in the lists.
 
 ## 2026-12-31 — read with the START HERE below

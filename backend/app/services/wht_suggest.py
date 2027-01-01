@@ -4,8 +4,10 @@ Client email 2026-11-27, point 3. A vendor's BP carries codes for goods AND serv
 non-filer; only some fit one invoice. Until Lucky sends its own list, what a code is for is read from
 its NAME (lucky_wht_codes). Rules agreed with the user:
 - service = material group 999 or item category D (EKPO-PSTYP 9) on the billed PO items, else goods;
-- filer = active for both Income Tax and Sales Tax on the ATL; not active for both = non-filer;
-  one of each, or no answer from FBR = not decided here.
+- filer = active for Income Tax on the ATL, not active = non-filer, which has the higher (double) rate; no answer
+  from FBR = not decided here. A goods vendor not active for Sales Tax is not parked at all (sales_tax_check).
+- goods: a company 5%, an individual or AOP 5.5% (both from the client, 2027-01-01). Which one the vendor is comes
+  from FBR's taxpayer profile, or from its tax ID being a CNIC.
 A code whose name does not settle it is "unsure" and left to the user, and so are two fitting codes of
 the same kind with different names.
 - an income tax code at a rate Section 153 no longer has (VI 4.5%, now 5.5%) does not fit when the vendor
@@ -33,11 +35,20 @@ def is_service_item(material_group: str, item_category: str) -> bool:
             or (item_category or "").strip().upper() in ("9", "D"))
 
 
-def filer_status(income_tax: str | None, sales_tax: str | None) -> str | None:
+def filer_status(income_tax: str | None) -> str | None:
     """"filer" / "nonfiler", or None = not decided."""
-    states = {{"active": True, "inactive": False, "not_found": False}.get((s or "").strip().lower())
-              for s in (income_tax, sales_tax)}
-    return {True: "filer", False: "nonfiler"}.get(states.pop()) if len(states) == 1 else None
+    return {"active": "filer", "inactive": "nonfiler", "not_found": "nonfiler"}.get((income_tax or "").strip().lower())
+
+
+def vendor_party(category: str | None, tax_id: str | None = None) -> str | None:
+    """"company" / "individual" (an AOP too: Lucky's codes say "AOP/ind."), or None = not known.
+    category = FBR's taxpayer profile ("Pakistani Male", "Company", ...)."""
+    if len(re.sub(r"\D", "", tax_id or "")) == 13:
+        return "individual"                    # a CNIC
+    c = (category or "").upper()
+    if re.search(r"\bAOP\b|ASSOCIATION|PARTNERSHIP|\bFIRM\b|\b(?:FE)?MALE\b|INDIVIDUAL", c):
+        return "individual"
+    return "company" if re.search(r"\bCOMPAN|\bCORPORAT|\bLIMITED\b", c) else None
 
 
 def code_traits(name: str) -> dict:
@@ -94,13 +105,14 @@ def old_rate(name: str, t: dict, rate: float | None, today: date | None = None) 
     return f"old rate {rate:g}%, Section 153 now has {' or '.join(f'{r:g}%' for r in now)}"
 
 
-def _judge(t: dict, kind: str | None, income_tax, sales_tax, individual: bool) -> tuple[str, str]:
+def _judge(t: dict, kind: str | None, income_tax, sales_tax, party: str | None) -> tuple[str, str]:
     label = {"goods": "goods", "service": "services"}
     if kind and t["supply"] and t["supply"] != kind:
         return NO, f"for {label[t['supply']]}, this invoice is {label[kind]}"
-    if individual and t["party"] == "company":
-        return NO, "for companies, the vendor is an individual (CNIC)"
-    filer = filer_status(income_tax, sales_tax)
+    if party and t["party"] and t["party"] != party:
+        return NO, ("for companies, the vendor is an individual / AOP" if party == "individual" else
+                    "for individuals / AOPs, the vendor is a company")
+    filer = filer_status(income_tax)
     if t["tax"] == "income" and t["filer"] and filer and t["filer"] != filer:
         return NO, "for non-filers, the vendor is a filer" if filer == "filer" else "for filers, the vendor is not a filer"
     if t["tax"] == "sales" and t["general"]:
@@ -119,16 +131,17 @@ def _judge(t: dict, kind: str | None, income_tax, sales_tax, individual: bool) -
         return UNSURE, "its name does not say filer or non-filer"
     if t["tax"] == "income" and not filer:
         return UNSURE, "the vendor is not clearly a filer or a non-filer"
-    return YES, f"{label[kind]}, {'filer' if filer == 'filer' else 'non-filer'}"
+    who = f"{party}, " if party and t["party"] else ""
+    return YES, f"{label[kind]}, {who}{'filer' if filer == 'filer' else 'not active for income tax: higher rate'}"
 
 
 def suggest(rows: list[dict], kind: str | None, income_tax: str | None = None, sales_tax: str | None = None,
-            individual: bool = False, today: date | None = None) -> dict:
+            party: str | None = None, today: date | None = None) -> dict:
     """{wht_type: {fits: yes|no|unsure, why, pick_one: [types]}} for the vendor's subject WHT rows."""
     traits = {r["wht_type"]: code_traits(r.get("name") or "") for r in rows}
     out = {}
     for wtype, t in traits.items():
-        fits, why = _judge(t, kind, income_tax, sales_tax, individual)
+        fits, why = _judge(t, kind, income_tax, sales_tax, party)
         out[wtype] = {"fits": fits, "why": why, "pick_one": []}
     old = {r["wht_type"]: old_rate(r.get("name") or "", traits[r["wht_type"]], r.get("rate"), today) for r in rows}
     family = {r["wht_type"]: rate_family(r.get("name") or "", traits[r["wht_type"]]) for r in rows}
@@ -144,6 +157,25 @@ def suggest(rows: list[dict], kind: str | None, income_tax: str | None = None, s
             for w in same:
                 out[w] = {"fits": UNSURE, "why": "only one of " + ", ".join(same) + " applies", "pick_one": same}
     return out
+
+
+def missing_code(rows: list[dict], fits: dict, kind: str | None, income_tax: str | None, party: str | None,
+                 today: date | None = None) -> str | None:
+    """Goods, and the vendor's BP has no income tax code for it (a filer code only, and it is no longer active):
+    saying "none applies" would then be wrong. None = there is one, or the case is not known."""
+    filer = filer_status(income_tax)
+    if kind != "goods" or not filer or not rows:
+        return None
+    if any(fits[r["wht_type"]]["fits"] != NO and code_traits(r.get("name") or "")["tax"] == "income"
+           and code_traits(r.get("name") or "")["supply"] == "goods" for r in rows):
+        return None
+    who = {"company": "a company", "individual": "an individual / AOP"}.get(party, "the vendor")
+    rate = ""
+    if RATES_FROM <= (today or date.today()) <= RATES_TO and party:
+        rate = f" ({RATES_153['goods'][party] * (1 if filer == 'filer' else 2):g}%)"
+    state = "active" if filer == "filer" else "not active"
+    return (f"Goods from {who}, {state} for income tax: the vendor's BP in SAP has no withholding tax code for "
+            f"this{rate}. Ask FI to add it before parking.")
 
 
 def read_item_kinds(po_number: str) -> dict[int, str]:

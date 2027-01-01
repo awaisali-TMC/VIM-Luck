@@ -89,6 +89,25 @@ def run(client):
     expect("vendor credited with the gross; a line per GR on GR/IR; input tax 2I", lines == [
         ("credit", "Vendor 2000101", 4366000.0), ("debit", "GR/IR clearing", 2220000.0),
         ("debit", "GR/IR clearing", 1480000.0), ("debit", "Input tax 2I", 666000.0)], lines)
+    expect("GL accounts: vendor, GR/IR from the receipt's own entry, input tax, with names",
+           [(x["gl_account"], x["gl_name"]) for x in e["lines"]] == [
+               ("2100010", "Trade Creditors - Local"), ("1911000", "GR/IR Clearing"), ("1911000", "GR/IR Clearing"),
+               ("1540100", "Input Sales Tax")] and e["gl_problems"] == [], (e["lines"], e.get("gl_problems")))
+    import app.services.sap_entry as se
+    real = se._read
+
+    def refused(sap, table, *a, **k):
+        if table == "T030K":
+            raise RuntimeError("NOT_AUTHORIZED")
+        return real(sap, table, *a, **k)
+    se._read = refused
+    try:
+        x = preview(client, i).json()["preview"]
+        expect("T030K refused: the tax account is empty and says so, the rest stays",
+               x["lines"][-1]["gl_account"] == "" and x["lines"][1]["gl_account"] == "1911000"
+               and any("T030K" in p for p in x["gl_problems"]), x)
+    finally:
+        se._read = real
     expect("balanced", e.get("balanced") is True and e.get("debit") == e.get("credit") == 4366000.0, e)
     expect("each line names its PO and GR", "GR 5000009001" in e["lines"][1]["text"], e["lines"][1])
     expect("stock items: says there is no account assignment", "GR/IR" in (e.get("assignment_note") or ""), e)
@@ -125,7 +144,7 @@ def run(client):
     r = preview(client, s)
     e = r.json().get("preview") or {}
     svc = (e.get("lines") or [{}, {}])[1]
-    expect("GL 4100100, cost center 110100, the entry sheet", svc.get("account") == "GL 4100100"
+    expect("GL 4100100, cost center 110100, the entry sheet", svc.get("gl_account") == "4100100"
            and svc.get("cost_center") == "110100" and "SES 1000009001" in svc.get("text", ""), svc)
 
     print("\nTHE PARK'S CHECKS STILL APPLY")
@@ -195,10 +214,10 @@ def run_sap_entry(client):
     doc = client.get(f"/api/invoices/{i}").json()["sap_document_number"]
     conn = fake._store()
     conn.execute("UPDATE RBKP SET RBSTAT = '5' WHERE BELNR = ?", (doc,))
-    conn.execute("INSERT INTO BKPF VALUES ('1100','5100000077','2026','RE','20260312',?)", (f"{doc}2026",))
+    conn.execute("INSERT INTO BKPF (BUKRS, BELNR, GJAHR, BLART, BUDAT, AWKEY) VALUES ('1100','5100000077','2026','RE','20260312',?)", (f"{doc}2026",))
     for line in (("001", "K", "", "0002000101", "", "H", "4366000", ""), ("002", "S", "0000191100", "", "", "S", "3700000", "2I"),
                  ("003", "S", "0000154100", "", "", "S", "666000", "2I")):
-        conn.execute("INSERT INTO BSEG VALUES ('1100','5100000077','2026',?,?,?,?,?,?,?,?, '')", line)
+        conn.execute("INSERT INTO BSEG (BUKRS, BELNR, GJAHR, BUZEI, KOART, HKONT, LIFNR, KOSTL, SHKZG, DMBTR, MWSKZ, SGTXT) VALUES ('1100','5100000077','2026',?,?,?,?,?,?,?,?, '')", line)
     conn.execute("INSERT INTO WITH_ITEM VALUES ('1100','5100000077','2026','VG','VG','3700000','148000')")
     conn.commit()
     e = client.get(f"/api/sap/invoices/{i}/sap-entry").json()

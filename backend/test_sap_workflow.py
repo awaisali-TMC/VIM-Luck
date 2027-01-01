@@ -978,7 +978,7 @@ def test_wht(client):
            and got["VI"]["fits"] == "no" and "5.5%" in got["VI"]["why"] and got["K1"]["fits"] == "unsure", got)
     got = ws.suggest(bp("VI"), "goods", "active", "active", today=now)
     expect("an old code alone is never dropped", got["VI"]["fits"] == "unsure" and "ask FI" in got["VI"]["why"], got)
-    got = ws.suggest(bp("FD", "KW", "FC"), "goods", "not_found", "not_found", individual=True, today=now)
+    got = ws.suggest(bp("FD", "KW", "FC"), "goods", "not_found", "not_found", "individual", today=now)
     expect("non-filer individual: 11% applies, 9% is old", (got["FD"]["fits"], got["KW"]["fits"], got["FC"]["fits"])
            == ("yes", "no", "no"), got)
     current = [c for c, (n, r) in names.items() if ws.rate_family(n, ws.code_traits(n)) and r
@@ -995,8 +995,23 @@ def test_wht(client):
     got = ws.suggest(uat, "goods", "not_found", "not_found")
     expect("goods + non-filer, not registered: KW and V3 apply", got["KW"]["fits"] == got["V3"]["fits"] == "yes"
            and got["VI"]["fits"] == got["V1"]["fits"] == "no", got)
-    expect("filer for one tax only -> not decided", ws.filer_status("active", "not_found") is None
-           and ws.filer_status("active", "unknown") is None)
+    expect("filer = active for income tax", (ws.filer_status("active"), ws.filer_status("not_found"), ws.filer_status("inactive"),
+           ws.filer_status("unknown"), ws.filer_status(None)) == ("filer", "nonfiler", "nonfiler", None, None))
+    expect("company or individual from FBR's category or a CNIC", [ws.vendor_party(*a) for a in (
+        ("Company", "1234567"), ("Pakistani Male", "1363707-0"), ("Pakistani Female",), ("Association of Persons",),
+        (None, "42301-5488550-1"), ("", "1363707-0"))] == ["company", "individual", "individual", "individual", "individual", None])
+    # The client's rules, 1 Jan 2027: company 5%, individual 5.5%, not active for income tax = double
+    four = bp("FA", "FB", "FC", "FD")
+    for party, state, want in (("company", "active", "FA"), ("individual", "active", "FB"),
+                               ("company", "inactive", "FC"), ("individual", "not_found", "FD")):
+        got = ws.suggest(four, "goods", state, "active", party, today=now)
+        expect(f"goods, {party}, income tax {state} -> only {want}", [c for c in got if got[c]["fits"] == "yes"] == [want]
+               and all(got[c]["fits"] == "no" for c in got if c != want), got)
+    got = ws.suggest(bp("FB", "VP"), "goods", "inactive", "active", "individual", today=now)
+    miss = ws.missing_code(bp("FB", "VP"), got, "goods", "inactive", "individual", today=now)
+    expect("no high-rate code in the BP is said, with the rate", bool(miss) and "11%" in miss and "Ask FI" in miss, miss)
+    got = ws.suggest(four, "goods", "active", "active", "company", today=now)
+    expect("nothing missing when a code fits", ws.missing_code(four, got, "goods", "active", "company", today=now) is None)
     expect("service = material group 999 or item category D / 9", ws.is_service_item("000000999", "0")
            and ws.is_service_item("", "9") and ws.is_service_item("", "D") and not ws.is_service_item("0401", "0"))
     expect("the service PO is read as a service", set(ws.read_item_kinds("4700009001").values()) == {"service"})

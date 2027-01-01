@@ -60,7 +60,7 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
       action={<Button size="xs" variant="secondary" onClick={show} disabled={busy || checking}>{busy || checking ? "Simulating…" : entry ? "Simulate again" : "Simulate"}</Button>}
     >
       {error && <div className="bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-2xs text-danger-dark">{error}</div>}
-      {busy && !entry && <SkeletonTable rows={4} cols={6} />}
+      {busy && !entry && <SkeletonTable rows={4} cols={7} />}
       {!entry && !error && !busy && <div className="text-2xs text-neutral-500">Press Simulate to see the entry before you park. Nothing is saved in SAP.</div>}
       {entry && (
         <>
@@ -72,6 +72,7 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
             <thead>
               <tr className="text-2xs text-neutral-500 uppercase tracking-wider">
                 <th className="text-left py-1.5 px-2">Account</th>
+                <th className="text-left py-1.5 px-2">GL account</th>
                 <th className="text-left py-1.5 px-2">Cost center</th>
                 <th className="text-left py-1.5 px-2">Text</th>
                 <th className="text-left py-1.5 px-2">Tax</th>
@@ -82,7 +83,11 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
             <tbody>
               {entry.lines.map((l, i) => (
                 <tr key={i} className="border-t border-neutral-100">
-                  <td className="py-1.5 px-2 font-mono">{l.account}</td>
+                  <td className="py-1.5 px-2">{l.account}</td>
+                  <td className="py-1.5 px-2">
+                    <span className="font-mono">{l.gl_account || "—"}</span>
+                    {l.gl_name && <div className="text-2xs text-neutral-500">{l.gl_name}</div>}
+                  </td>
                   <td className="py-1.5 px-2 font-mono">{l.cost_center || ""}</td>
                   <td className="py-1.5 px-2">
                     {l.text}
@@ -96,7 +101,7 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-neutral-200 font-semibold">
-                <td className="py-2 px-2" colSpan={4}>
+                <td className="py-2 px-2" colSpan={5}>
                   Total {entry.balanced ? <span className="text-success-dark font-normal">· balanced</span>
                     : <span className="text-danger-dark font-normal">· not balanced</span>}
                 </td>
@@ -138,6 +143,7 @@ export default function EntryPreviewCard({ invoice, lineItemIds = null, onChecke
               )}
             </div>
           )}
+          {(entry.gl_problems || []).map((p) => <div key={p} className="mt-2 text-2xs text-warning-dark">{p}</div>)}
           {entry.assignment_note && <div className="mt-2 text-2xs text-neutral-500">{entry.assignment_note}</div>}
           <div className="mt-2 text-2xs text-neutral-400">{entry.note}</div>
         </>

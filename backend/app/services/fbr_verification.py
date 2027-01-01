@@ -257,7 +257,8 @@ _PROFILE_FIELDS = {"Name": "name", "Category": "category", "Registered On": "reg
                    "Registered for Sales Tax": "sales_tax_registered"}
 
 
-async def fbr_status_detail(identifier: str, live: bool, it_result: Optional[dict] = None) -> dict:
+async def fbr_status_detail(identifier: str, live: bool, it_result: Optional[dict] = None,
+                            sales_only: bool = False) -> dict:
     """Lucky Cement (observation A): Income Tax and Sales Tax status shown
     separately, plus the FBR Taxpayer Profile — a vendor can be active for
     income tax and not for sales tax.
@@ -266,6 +267,8 @@ async def fbr_status_detail(identifier: str, live: bool, it_result: Optional[dic
     list miss is asked of FBR — protocol 1004 (IT ATL), 1005 (ST ATL) — and
     the profile comes from protocol 1003 (Taxpayer Profile Inquiry). Protocol
     ids are those IRIS's own portal uses (iris.fbr.gov.pk bundle, 2026-11-23).
+
+    sales_only: just {"sales_tax": ...}, one FBR call at most.
     """
     normalized, id_type = normalize_identifier(identifier)
     send = normalized
@@ -312,6 +315,13 @@ async def fbr_status_detail(identifier: str, live: bool, it_result: Optional[dic
                 "status_date": t.get("Filing Status Checking Date"),
                 "registration_no": t.get("Registration No"), "source": "live_api"}
 
+    async def sales_tax():
+        return from_row(lists["ST"]) if lists["ST"] else from_titles(
+            await live_raw(settings.FBR_PROTOCOL_SALES_TAX), settings.FBR_PROTOCOL_SALES_TAX)
+
+    if sales_only:
+        return {"sales_tax": await sales_tax()}
+
     # Income tax
     if lists["IT"]:
         income = from_row(lists["IT"])
@@ -323,8 +333,7 @@ async def fbr_status_detail(identifier: str, live: bool, it_result: Optional[dic
     else:
         income = from_titles(await live_raw(settings.FBR_PROTOCOL_INCOME_TAX), settings.FBR_PROTOCOL_INCOME_TAX)
     # Sales tax
-    sales = from_row(lists["ST"]) if lists["ST"] else from_titles(
-        await live_raw(settings.FBR_PROTOCOL_SALES_TAX), settings.FBR_PROTOCOL_SALES_TAX)
+    sales = await sales_tax()
     # Taxpayer profile
     profile = None
     titles = await live_raw("1003", output_type="4") or await live_raw("1003", output_type="5")

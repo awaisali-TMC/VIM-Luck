@@ -41,7 +41,7 @@ import AttachmentsCard from "../components/detail/AttachmentsCard";
 import Modal from "../components/common/Modal";
 import GoodsReceiptsCard from "../components/detail/GoodsReceiptsCard";
 import WithholdingTaxCard from "../components/detail/WithholdingTaxCard";
-import { postInvoiceToSAP, fetchSAPTaxCodes, fetchSAPCurrencies, unparkInvoiceFromSAP, validateInvoiceForSAP, lookupSAPVendor } from "../services/sapService";
+import { postInvoiceToSAP, fetchSAPTaxCodes, fetchSAPCurrencies, unparkInvoiceFromSAP, validateInvoiceForSAP, lookupSAPVendor, fetchSalesTaxCheck } from "../services/sapService";
 import { tokens } from "../styles/tokens";
 import { todayIso } from "../utils/dateRange";
 import { sapTransactionOf } from "../utils/sapTransaction";
@@ -178,13 +178,13 @@ function taxIdKind(fbrInfo, raw) {
 }
 
 // Where the next-step button takes the user.
-const JUMP_LABEL = { invoice: "Go to fields", po: "Go to PO Matching", sap: "Go to SAP Parking", history: "Go to approval" };
+const JUMP_LABEL = { gr: "Start", invoice: "Go to fields", po: "Go to PO Matching", sap: "Go to SAP Parking", history: "Go to approval" };
 
 /**
  * The one thing to do next on this invoice, in words: {tone, title, text, tab}.
  * tone: done / bad / todo / wait. tab: the card where it is done (or null).
  */
-function nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit, approvalStep }) {
+function nextStep({ invoice, dupInfo, sapDup, taxCheck, isFV60, canEdit, approvalStep }) {
   const dup = dupInfo?.is_duplicate ? (dupInfo.duplicate_matches || []) : [];
   if (invoice.sap_doc_status === "posted" || invoice.status === "posted")
     return { tone: "done", title: "Done — posted in SAP", text: invoice.sap_document_number ? `SAP document ${invoice.sap_document_number}${invoice.sap_fiscal_year ? `/${invoice.sap_fiscal_year}` : ""}.` : "Nothing more to do.", tab: "sap" };
@@ -202,6 +202,8 @@ function nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit, approvalStep }) {
     return { tone: "bad", title: "Needs attention", text: (invoice.warnings || [])[0] || "Read the warnings on this page, correct the invoice, then validate it again.", tab: "invoice" };
   if (invoice.vendor_ntn_check?.status === "mismatch")
     return { tone: "bad", title: "Vendor NTN does not match SAP", text: "Correct the NTN on the invoice, or check it is matched to the right PO. It cannot be parked until they match.", tab: "invoice" };
+  if (taxCheck?.blocked && !invoice.sap_document_number)
+    return { tone: "bad", title: "Supplier is not active for Sales Tax", text: "The invoice cannot be parked. If the NTN was read wrong, correct it on the invoice.", tab: "invoice" };
   if (isFV60)
     return { tone: "wait", title: "FV60 — recorded only", text: "Invoices without a PO cannot be parked to SAP from VIM yet.", tab: null };
   if (invoice.status === "pending_approval")
@@ -212,7 +214,7 @@ function nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit, approvalStep }) {
   if (["draft", "pending_processing"].includes(invoice.status))
     return { tone: "todo", title: "Check the invoice, then press Validate", text: "Look over the fields and lines; fix anything the AI read wrong.", tab: "invoice" };
   if (invoice.status === "validated")
-    return { tone: "todo", title: "Check the SAP fields, then press Submit & Park to SAP", text: "Check the tax code, goods receipts and withholding tax below.", tab: "sap" };
+    return { tone: "todo", title: "Check the SAP fields, then press Submit & Park to SAP", text: "Go down step by step: goods receipts, withholding tax, SAP fields, Simulate.", tab: "gr" };
   if (invoice.status === "approved")
     return { tone: "todo", title: "Approved — press Park to SAP", text: "The invoice is ready to be parked in SAP.", tab: "sap" };
   if (invoice.status === "rejected")
@@ -227,6 +229,15 @@ const STEP_STYLE = {
   wait: "bg-neutral-0 border-neutral-200 text-neutral-700",
 };
 const STEP_ICON = { done: "\u2713", bad: "!", todo: "\u2192", wait: "\u23F3" };
+
+function StepLabel({ n, text }) {
+  return (
+    <div className="flex items-center gap-2 -mb-3 text-xs font-semibold text-neutral-700">
+      <span className="w-5 h-5 rounded-full bg-brand-500 text-white flex items-center justify-center text-2xs font-bold">{n}</span>
+      {text}
+    </div>
+  );
+}
 
 export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   const roleLabel = useRoleLabel();
@@ -443,7 +454,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   // Next-step box: scroll to the card where the step is done.
   const poMatchRef = useRef(null);
   const jumpTo = (key) => {
-    const ref = { invoice: lineItemsRef, po: poMatchRef, sap: sapCardRef, history: commentsRef }[key];
+    const ref = { invoice: lineItemsRef, po: poMatchRef, gr: grRef, sap: sapCardRef, history: commentsRef }[key];
     ref?.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const [dupInfo, setDupInfo] = useState(null);
@@ -613,6 +624,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   // Inline SAP-parking validation: shown after a blocked submit-for-approval.
   const [showSapErrors, setShowSapErrors] = useState(false);
   const sapCardRef = useRef(null);
+  const grRef = useRef(null);
   const lineItemsRef = useRef(null);
   // Live values reported by the SAP Parking card (validated synchronously,
   // since the backend save lags behind the inputs).
@@ -644,10 +656,27 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
   // The AI-suggested code for this invoice's tax rate, and the effective code
   // shown in the dropdown (saved code wins, else AI suggestion).
-  const aiSuggestedTaxCode = useMemo(
-    () => (taxCodes.length ? pickDefaultTaxCode(invoice, taxCodes) : null),
-    [invoice, taxCodes]
-  );
+  // Goods carry 18%, code 2I (client, 2027-01-01), unless the invoice has no sales tax at all.
+  const [taxCheck, setTaxCheck] = useState(null);
+  const [taxCheckDone, setTaxCheckDone] = useState(false);
+  const isInternal = currentUser?.role !== "supplier";
+  useEffect(() => {
+    if (!invoice?.id || !isInternal || invoice.sap_document_number) { setTaxCheck(null); setTaxCheckDone(true); return undefined; }
+    let cancelled = false;
+    setTaxCheckDone(false);
+    fetchSalesTaxCheck(invoice.id)
+      .then((d) => { if (!cancelled) setTaxCheck(d); })
+      .catch(() => { if (!cancelled) setTaxCheck(null); })       // the server checks again at parking
+      .finally(() => { if (!cancelled) setTaxCheckDone(true); });
+    return () => { cancelled = true; };
+  }, [invoice?.id, isInternal, invoice?.sap_document_number, invoice?.supplier_ntn, invoice?.matched_po_id, invoice?.sap_layout,
+    invoice?.tax_amount, invoice?.subtotal_amount]);
+  const aiSuggestedTaxCode = useMemo(() => {
+    if (!taxCodes.length) return null;
+    if (taxCheck?.supply_kind === "goods" && Number(invoice?.tax_amount || invoice?.gst_amount || 0) > 0
+      && taxCodes.some((c) => c.code === "2I")) return "2I";
+    return pickDefaultTaxCode(invoice, taxCodes);
+  }, [invoice, taxCodes, taxCheck]);
   // Optimistic pick wins, then the saved code, then the AI suggestion.
   const effectiveTaxCode = pickedTaxCode ?? invoice?.sap_tax_code ?? aiSuggestedTaxCode ?? "";
 
@@ -762,6 +791,8 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   // A duplicate is refused by the server; the buttons say so before the click.
   const isDuplicate = !!invoice && !invoice.sap_document_number &&
     (!!dupInfo?.is_duplicate || (!!invoice.matched_po_id && !!sapDup?.docs?.length));
+  const taxBlocked = !!taxCheck?.blocked && !invoice?.sap_document_number;
+  const taxHint = "The supplier is not active for Sales Tax. See the red box at the top of the page.";
   const duplicateHint = "This invoice is a duplicate. See the red box at the top of the page.";
   // Suppliers viewing their own invoice: no edit rights, but a DRAFT (e.g.
   // just created from a PO) needs their explicit "Submit for Processing"
@@ -832,10 +863,10 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
     if (invoice.sap_header_text == null) patch.sap_header_text = `einv-${invoice.invoice_number || invoice.id}`;
     if (invoice.sap_item_text == null) patch.sap_item_text = invoice.invoice_number || `einv-${invoice.id}`;
     if (invoice.sap_currency == null) patch.sap_currency = invoice.currency || "PKR";
-    if (invoice.sap_tax_code == null && aiSuggestedTaxCode) patch.sap_tax_code = aiSuggestedTaxCode;
+    if (invoice.sap_tax_code == null && aiSuggestedTaxCode && taxCheckDone) patch.sap_tax_code = aiSuggestedTaxCode;
     if (Object.keys(patch).length === 0) return;
     updateInvoice(invoiceId, patch).then(() => refetch()).catch(() => { /* non-fatal */ });
-  }, [invoice, sapFieldsEditable, aiSuggestedTaxCode, invoiceId, refetch]);
+  }, [invoice, sapFieldsEditable, aiSuggestedTaxCode, taxCheckDone, invoiceId, refetch]);
 
   // Parking is only allowed once the invoice has completed approval — you can't
   // send it to SAP before it's approved. Not yet sent to SAP.
@@ -1016,13 +1047,15 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
                 }
                 title={isDuplicate && ["validated", "pending_approval"].includes(action.targetStatus)
                   ? duplicateHint
+                  : taxBlocked && action.targetStatus === "pending_approval"
+                  ? taxHint
                   : action.targetStatus === "validated"
                   ? "Confirm you've reviewed the extracted data — checks that required fields are present."
                   : action.targetStatus === "pending_approval" && blockedMessage
                   ? "Some selected lines are not on the PO. Uncheck or delete them first."
                   : undefined}
                 disabled={saving || (isDuplicate && ["validated", "pending_approval"].includes(action.targetStatus)) ||
-                  (action.targetStatus === "pending_approval" && (validatingSap || !!blockedMessage))}
+                  (action.targetStatus === "pending_approval" && (validatingSap || !!blockedMessage || taxBlocked))}
               >
                 {action.targetStatus === "pending_approval" && validatingSap
                   ? "Validating with SAP…"
@@ -1034,12 +1067,12 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
               Disabled (with a reason) until a PO is matched, so it stays visible
               rather than silently disappearing. */}
           {!editing && canEditInvoice && sapEligible && canParkToSAP && !isFV60 && (
-            <span title={isDuplicate ? duplicateHint : !canPostToSAP ? "Match this invoice to a purchase order first (PO Match section below) to enable parking." : undefined}>
+            <span title={isDuplicate ? duplicateHint : taxBlocked ? taxHint : !canPostToSAP ? "Match this invoice to a purchase order first (PO Match section below) to enable parking." : undefined}>
               <Button
                 variant="success"
                 size="sm"
                 onClick={() => { setSapPostError(null); setShowSAPPostConfirm(true); }}
-                disabled={sapPosting || !canPostToSAP || isDuplicate}
+                disabled={sapPosting || !canPostToSAP || isDuplicate || taxBlocked}
               >
                 {sapPosting ? "Parking..." : "Park to SAP"}
               </Button>
@@ -1150,7 +1183,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
       {/* ── Next step: the one thing to do now, in words ── */}
       {(() => {
-        const step = nextStep({ invoice, dupInfo, sapDup, isFV60, canEdit: canEditInvoice && !isSupplierViewer,
+        const step = nextStep({ invoice, dupInfo, sapDup, taxCheck, isFV60, canEdit: canEditInvoice && !isSupplierViewer,
           approvalStep: pendingApproval?.stepName });
         if (!step) return null;
         return (
@@ -1210,6 +1243,16 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         <div className="bg-neutral-25 border border-neutral-200 rounded-md px-4 py-2.5 text-2xs text-neutral-600">
           Vendor NTN not checked: PO {invoice.vendor_ntn_check.po_number}&apos;s vendor has no NTN / CNIC maintained in SAP.
         </div>
+      )}
+
+      {/* ── Client 2027-01-01: no parking for a supplier not active for Sales Tax; goods carry 18% ── */}
+      {taxBlocked && (
+        <div role="alert" className="bg-danger-bg border border-danger-base rounded-md px-4 py-3 text-xs text-danger-dark">
+          <strong>Supplier is not active for Sales Tax.</strong> {taxCheck.message}
+        </div>
+      )}
+      {taxCheck?.tax_warning && !invoice.sap_document_number && (
+        <div className="bg-warning-bg border border-warning-base rounded-md px-4 py-2.5 text-xs text-warning-dark">{taxCheck.tax_warning}</div>
       )}
 
       {/* ── Workflow Stepper ── */}
@@ -1546,12 +1589,42 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         lineItems={invoice.line_items || []}
       />
 
-      {/* Withholding tax (observation G): vendor BP WHT, changeable per invoice */}
-      {!editing && !isFV60 && invoice.matched_po_id && (
-        <WithholdingTaxCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch}
-          incomeTax={fbrInfo?.income_tax?.status} salesTax={fbrInfo?.sales_tax?.status} />
+      {/* The cards below follow the order of the work: PO, receipts, withholding tax, SAP fields, Simulate. */}
+      <div ref={poMatchRef} className="flex flex-col gap-5 scroll-mt-48">
+      {!editing && !isFV60 && !isSupplierViewer && <StepLabel n={1} text="Purchase order" />}
+      {/* PO Matching Section — reviewers see results read-only (no run/match).
+          Not for FV60 (invoice without a PO). */}
+      {!editing && !isFV60 && (
+        <POMatchSection
+          invoiceId={invoice.id}
+          poReference={invoice.po_reference}
+          matchedPoId={invoice.matched_po_id}
+          extraPoIds={invoice.extra_po_ids || []}
+          onMatched={refetch}
+          readOnly={!canEditInvoice}
+        />
       )}
 
+      {/* What comes next, where the user's eyes are once the PO is matched */}
+      {!editing && !isFV60 && !isSupplierViewer && !invoice.sap_document_number && (
+        invoice.matched_po_id ? (
+          <div className="bg-success-bg border border-success-base rounded-md px-4 py-2.5 flex items-center gap-3 text-xs text-success-dark">
+            <span className="flex-1"><b>PO matched.</b> Next: {activeLayout === "delivery" ? "choose the freight" : "check the goods receipts"}, then the withholding tax.</span>
+            <Button size="xs" variant="secondary" onClick={() => jumpTo("gr")}>Next step &darr;</Button>
+          </div>
+        ) : (
+          <div className="bg-neutral-25 border border-neutral-200 rounded-md px-4 py-2.5 text-xs text-neutral-600">
+            Match the purchase order first. Its goods receipts and the withholding tax then open just below.
+          </div>
+        )
+      )}
+      </div>
+
+      {!editing && !isFV60 && invoice.matched_po_id && (
+      <div ref={grRef} className="flex flex-col gap-5 scroll-mt-48">
+      {!editing && !isFV60 && invoice.matched_po_id && !isSupplierViewer && (
+        <StepLabel n={2} text={activeLayout === "delivery" ? "Freight" : "Goods receipts"} />
+      )}
       {/* GR-wise parking (observation F): pick the goods receipts to park against */}
       {!editing && !isFV60 && invoice.matched_po_id && activeLayout !== "delivery" && (
         <GoodsReceiptsCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch} />
@@ -1563,9 +1636,21 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         <DeliveryCostsCard invoice={invoice} layout={activeLayout} taxCodes={taxCodes} editable={sapFieldsEditable} onChanged={refetch} />
       )}
 
+      </div>
+      )}
+
+      {!editing && !isFV60 && invoice.matched_po_id && !isSupplierViewer && <StepLabel n={3} text="Withholding tax" />}
+      {/* Withholding tax (observation G): vendor BP WHT, changeable per invoice */}
+      {!editing && !isFV60 && invoice.matched_po_id && (
+        <WithholdingTaxCard invoice={invoice} editable={sapFieldsEditable} onChanged={refetch}
+          incomeTax={fbrInfo?.income_tax?.status} salesTax={fbrInfo?.sales_tax?.status}
+          category={fbrInfo?.profile?.category} />
+      )}
+
       {/* SAP Parking parameters — editable during review, locked at approval */}
       {!editing && !isFV60 && (
-        <div ref={sapCardRef}>
+        <div ref={sapCardRef} className="flex flex-col gap-5 scroll-mt-48">
+          {!isSupplierViewer && <StepLabel n={4} text="SAP fields" />}
           <SAPPostingCard
             key={invoice.id}
             invoice={invoice}
@@ -1586,7 +1671,10 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
       {/* Client 2026-11-27, point 4: the entry before parking (not once it is in SAP) */}
       {!editing && !isFV60 && invoice.matched_po_id && !invoice.sap_document_number && (
+        <div className="flex flex-col gap-5">
+        {!isSupplierViewer && <StepLabel n={5} text="Simulate, then park" />}
         <EntryPreviewCard invoice={invoice} lineItemIds={selectedLineIdArray()} onChecked={refetch} />
+        </div>
       )}
 
       {/* Credit/Debit Note Info */}
@@ -1619,22 +1707,6 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
           <span className="text-2xs text-warning-dark font-medium">FBR Verification: {verifyError}</span>
         </div>
       )}
-
-      <div ref={poMatchRef}>
-      {/* PO Matching Section — reviewers see results read-only (no run/match).
-          Not for FV60 (invoice without a PO). */}
-      {!editing && !isFV60 && (
-        <POMatchSection
-          invoiceId={invoice.id}
-          poReference={invoice.po_reference}
-          matchedPoId={invoice.matched_po_id}
-          extraPoIds={invoice.extra_po_ids || []}
-          onMatched={refetch}
-          readOnly={!canEditInvoice}
-        />
-      )}
-
-      </div>
 
       {/* Approval Workflow Progress */}
       {!editing && (

@@ -19,7 +19,7 @@ import { SkeletonTable } from "../common/Skeleton";
  * changed until the user saves.
  *
  * Props: invoice, editable, onChanged(), incomeTax / salesTax (the vendor's ATL
- * statuses the page already read from FBR).
+ * statuses the page already read from FBR), category (FBR's taxpayer category: company or individual).
  */
 const FITS = {
   yes: { label: "Applies", cls: "bg-success-bg text-success-dark" },
@@ -38,7 +38,7 @@ function Fits({ row }) {
   );
 }
 
-export default function WithholdingTaxCard({ invoice, editable = false, onChanged, incomeTax, salesTax }) {
+export default function WithholdingTaxCard({ invoice, editable = false, onChanged, incomeTax, salesTax, category }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -50,14 +50,14 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
     setLoading(true);
     setError(null);
     try {
-      setData(await getInvoiceWHT(invoice.id, { incomeTax, salesTax }));
+      setData(await getInvoiceWHT(invoice.id, { incomeTax, salesTax, category }));
     } catch (err) {
       const d = err.response?.data?.detail;
       setError(typeof d === "string" ? d : "Could not read the vendor's withholding tax.");
     } finally {
       setLoading(false);
     }
-  }, [invoice?.id, incomeTax, salesTax]);
+  }, [invoice?.id, incomeTax, salesTax, category]);
 
   useEffect(() => { if (invoice?.id) load(); }, [load, invoice?.id, invoice?.matched_po_id, invoice?.sap_layout, invoice?.supplier_ntn,
     invoice?.sap_calc_tax, invoice?.sap_tax_code]);      // the sales tax the estimates use
@@ -85,7 +85,8 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
   const pickGroups = [...new Map(bpRows.filter((r) => r.pick_one?.length).map((r) => [r.pick_one.join(), r.pick_one])).values()];
   const unpicked = guided && draft ? pickGroups.filter((g) => !g.some((t) => draft.has(t))) : [];
   const kindText = data?.supply_kind === "service" ? "a service" : data?.supply_kind === "goods" ? "goods" : "goods or service: not known";
-  const filerText = data?.filer === "filer" ? "a filer" : data?.filer === "nonfiler" ? "a non-filer" : "filer status not clear";
+  const filerText = data?.filer === "filer" ? "active for income tax" : data?.filer === "nonfiler" ? "not active for income tax (higher rate)" : "not checked for income tax: FBR did not answer";
+  const partyText = data?.party === "company" ? "a company, " : data?.party === "individual" ? "an individual / AOP, " : "";
   const draftItems = () => bpRows.filter((r) => draft.has(r.wht_type))
     .map((r) => ({ wht_type: r.wht_type, wht_code: r.wht_code || r.wht_type }));
   const save = async (items) => {
@@ -129,9 +130,12 @@ export default function WithholdingTaxCard({ invoice, editable = false, onChange
 
       {bpRows.length > 0 && data?.supply_kind !== undefined && (
         <div className="mb-2 text-xs text-neutral-700">
-          This invoice is <b>{kindText}</b>; the vendor is <b>{filerText}</b>.
+          This invoice is <b>{kindText}</b>; the vendor is <b>{partyText}{filerText}</b>.
           <span className="text-2xs text-neutral-500"> Suggested from the names of the codes; please confirm.</span>
         </div>
+      )}
+      {data?.missing_code && (
+        <div className="mb-2 bg-danger-bg border border-danger-base rounded-md px-3 py-2 text-xs text-danger-dark">{data.missing_code}</div>
       )}
       {editable && !draft && !chosen && bpRows.length > 0 && (
         <div className="mb-2 bg-warning-bg border border-warning-base rounded-md px-3 py-2 text-xs text-warning-dark">

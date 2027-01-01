@@ -24,12 +24,19 @@ export async function syncSAPPO(poNumber) {
   return response.data;
 }
 
-export async function getInvoiceWHT(invoiceId, { incomeTax, salesTax } = {}) {
+export async function getInvoiceWHT(invoiceId, { incomeTax, salesTax, category } = {}) {
   // The vendor's withholding tax from its BP in SAP (+ the invoice's override and the PK code list).
   // The vendor's ATL statuses let the API say which types fit this invoice.
   const response = await api.get(`${BASE}/invoices/${invoiceId}/wht`, {
-    params: { suggest: true, it_status: incomeTax, st_status: salesTax },
+    params: { suggest: true, it_status: incomeTax, st_status: salesTax, category },
   });
+  return response.data;
+}
+
+export async function fetchSalesTaxCheck(invoiceId) {
+  // Is the supplier active for Sales Tax (else no parking), goods or service, 18% on goods:
+  // {status, blocked, message, supply_kind, tax_warning}
+  const response = await api.get(`${BASE}/invoices/${invoiceId}/sales-tax-check`);
   return response.data;
 }
 
