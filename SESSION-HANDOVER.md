@@ -1,11 +1,20 @@
-# Session handover — last updated 2026-12-29 (START HERE is right below)
+# Session handover — last updated 2027-01-01 (START HERE is right below)
 
 Handover from Claude Code sessions on this machine (`D:\VIM\VIM-Luck`). Read
 `CLAUDE.md` and `CONTEXT.md` first; this file records only what these sessions did and
 what is still open. (`HANDOFF.md` is the separate product feature-status doc.)
 Newest session first; §1–§5 below are from session 1 and are still accurate.
 
-## 2026-12-31 — newest; read with the START HERE below
+## 2027-01-01 — newest: demo fixes, `e9eec6d`, running on LAN
+
+- Dashboards counted deleted invoices (70 shown, 27 live); status names now the same everywhere; AP Visibility survives
+  one failed call; ERP Registration uses the matched PO's vendor; Inbox Export gives a CSV. Seen on LAN, except the CSV
+  (not clicked). New test `backend/test_analytics.py`.
+- **January 2027 is open in AUP** since 1 Jan: Simulate on invoice 68 first got M8 535 (period closed), then, once it was
+  opened, no errors with posting date 01.01.2027 and FB. Invoice 68 now has FB and that date saved; not parked.
+- Invoice 68 has a misread vendor NTN (1363107, should be 1363707). `DEMO-…` test invoices are still in the lists.
+
+## 2026-12-31 — read with the START HERE below
 
 - **Entry Preview and Check in SAP work on AUP** (invoice 68, test number `1126-T1`, PO 1120020508, GR 5002029120):
   balanced entry; SAP answered "would post this invoice: no errors" (`SAP_SIMULATE_ENABLED=true` on LAN).
