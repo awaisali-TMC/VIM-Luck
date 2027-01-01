@@ -80,6 +80,7 @@ py -3 backend/test_multi_po.py              # one invoice, several POs: GRs spli
 py -3 backend/test_entry_preview.py         # entry preview before park (mode preview) + SAP entry read-back after park/post; fake SAP, own DB
 py -3 backend/test_sap_attach.py            # scan attached in SAP after the park (invoice + PO), retry, refusals; fake SAP, own DB
 py -3 backend/test_sales_tax_check.py       # goods supplier not active for Sales Tax is not parked; goods = 18% warning; fake SAP, FBR stubbed, own DB
+py -3 backend/test_vendor_info.py           # Vendor Information card: SAP vendor master, bank, terms, refused tables; fake SAP, own DB
 py -3 backend/test_srb_status.py            # SRB (Sindh) status recorded per vendor; offline, own DB
 py -3 backend/test_po_regression.py         # PO-lane BASELINE: live SAP validate dry-run (needs SAP env)
 ```
@@ -203,6 +204,8 @@ Client request (2026-11-26): the internal Upload screen asks first whether the i
 
 ### FBR tax compliance (Pakistan-specific)
 FBR = the Pakistani tax authority. The app verifies supplier NTNs against the **Active Taxpayer List** and computes WHT/GST compliance. Live IRIS API lookup is **disabled by default** (`FBR_LIVE_LOOKUP_ENABLED=False`; on at the LAN box). The vendor card shows Income Tax, Sales Tax and the FBR profile separately (`fbr_status_detail`; protocols 1004 / 1005 / 1003): a reply without a recognised status, or no answer, is **Unknown**, and "Not on ATL" only when FBR says no record. ATL lookups (`services/fbr_verification.py`) prefer the app DB's `atl_taxpayers` table (imported on this instance, ~8.5M rows) and fall back to a local SQLite file at `FBR_ATL_DB_PATH` (dev only). `GET /api/fbr/atl-stats` reads **only** the SQLite file, so it reports 0 on every cloud instance — never use it as a health check. The tax-rules engine (`tax_rule.py` + seeded defaults in `main.py`) holds GST/WHT/SED/FED rates with FBR section references.
+
+**Vendor Information card** (`VendorInfoCard.jsx`, `services/vendor_info.py`, `GET /api/sap/invoices/{id}/vendor-info`, internal users): the matched PO's vendor (a freight invoice's own vendor; without a PO the one found by NTN / name) with contact, tax numbers and FBR / SRB status, bank (LFBK / BNKA / TIBAN), payment terms (the PO's `EKKO-ZTERM`, else LFB1; days from T052) and due date (baseline date, else invoice date). Each table is read on its own and a refused one is named on the card. ADR6, LFBK, BNKA, TIBAN and T052 are not verified on AUP.
 
 **SRB (Sindh) status** of a vendor is recorded by users, not looked up: `srb_statuses` (one row per NTN base / CNIC), `GET|PUT /api/srb/invoices/{id}`, `SrbStatusRow` on the vendor card. Do not automate SRB's portal without its permission (captcha on its ATL search, "personal use" terms).
 

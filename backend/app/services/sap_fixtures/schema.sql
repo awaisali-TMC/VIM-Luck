@@ -112,8 +112,17 @@ CREATE TABLE LFA1 (
     STCD2 TEXT,
     STCD3 TEXT,
     LOEVM TEXT,   -- flagged for deletion
-    SPERR TEXT    -- posting block
+    SPERR TEXT,   -- posting block
+    KTOKK TEXT, ERDAT TEXT, TELF1 TEXT, TELF2 TEXT,      -- account group, created, phone, mobile
+    STRAS TEXT, PSTLZ TEXT, LAND1 TEXT, ADRNR TEXT       -- address
 );
+
+-- Vendor's e-mail, bank details, bank names, IBANs, and the days of payment terms
+CREATE TABLE ADR6 (ADDRNUMBER TEXT, SMTP_ADDR TEXT);
+CREATE TABLE LFBK (LIFNR TEXT, BANKS TEXT, BANKL TEXT, BANKN TEXT, BKREF TEXT, KOINH TEXT);
+CREATE TABLE BNKA (BANKS TEXT, BANKL TEXT, BANKA TEXT);
+CREATE TABLE TIBAN (BANKS TEXT, BANKL TEXT, BANKN TEXT, IBAN TEXT);
+CREATE TABLE T052 (ZTERM TEXT, ZTAGG TEXT, ZTAG1 TEXT, ZTAG2 TEXT, ZTAG3 TEXT, ZFAEL TEXT, ZMONA TEXT);
 
 -- Lieferantenstamm Buchungskreis — vendor master, per company code
 CREATE TABLE LFB1 (

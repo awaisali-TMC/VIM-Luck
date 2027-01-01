@@ -40,9 +40,9 @@ import MultiCurrencyCard from "../components/detail/MultiCurrencyCard";
 import AttachmentsCard from "../components/detail/AttachmentsCard";
 import Modal from "../components/common/Modal";
 import GoodsReceiptsCard from "../components/detail/GoodsReceiptsCard";
-import SrbStatusRow from "../components/detail/SrbStatusRow";
+import VendorInfoCard from "../components/detail/VendorInfoCard";
 import WithholdingTaxCard from "../components/detail/WithholdingTaxCard";
-import { postInvoiceToSAP, fetchSAPTaxCodes, fetchSAPCurrencies, unparkInvoiceFromSAP, validateInvoiceForSAP, lookupSAPVendor, fetchSalesTaxCheck } from "../services/sapService";
+import { postInvoiceToSAP, fetchSAPTaxCodes, fetchSAPCurrencies, unparkInvoiceFromSAP, validateInvoiceForSAP, fetchSalesTaxCheck } from "../services/sapService";
 import { tokens } from "../styles/tokens";
 import { todayIso } from "../utils/dateRange";
 import { sapTransactionOf } from "../utils/sapTransaction";
@@ -172,12 +172,6 @@ function buildSelectedTaxSummary(invoice, selectedIds, derivedRate) {
   ];
 }
 
-// The vendor's tax ID is an NTN, or a CNIC (13 digits) for an individual.
-function taxIdKind(fbrInfo, raw) {
-  if (fbrInfo?.identifier_type === "CNIC") return "CNIC";
-  return String(raw || "").replace(/\D/g, "").length === 13 ? "CNIC" : "NTN";
-}
-
 // Where the next-step button takes the user.
 const JUMP_LABEL = { gr: "Start", invoice: "Go to fields", po: "Go to PO Matching", sap: "Go to SAP Parking", history: "Go to approval" };
 
@@ -257,7 +251,6 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   // ── FBR ATL detail for this supplier (rich: name, business, IT/ST lists) ──
   const [fbrInfo, setFbrInfo] = useState(null);
   const [fbrLoading, setFbrLoading] = useState(false);
-  const [fbrExpanded, setFbrExpanded] = useState(false);
   const loadFbr = () => {
     const ntn = (invoice?.supplier_ntn || "").trim();
     if (!ntn) { setFbrInfo(null); return; }
@@ -268,24 +261,6 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
       .finally(() => setFbrLoading(false));
   };
   useEffect(() => { loadFbr(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [invoice?.id, invoice?.supplier_ntn]);
-
-  // ── ERP (SAP vendor master) registration for this supplier ──
-  const [erpStatus, setErpStatus] = useState("verifying"); // verifying|registered|not_registered|error
-  const [erpVendorNo, setErpVendorNo] = useState(null);
-  useEffect(() => {
-    const ntn = (invoice?.supplier_ntn || "").trim();
-    const name = (invoice?.supplier_name || "").trim();
-    // The matched PO names its SAP vendor, so that vendor is registered, unless the NTNs disagree or a transporter may have billed it (freight).
-    const code = (invoice?.vendor_code || "").trim();
-    if (code && invoice?.sap_layout !== "delivery" && invoice?.vendor_ntn_check?.status !== "mismatch") {
-      setErpStatus("registered"); setErpVendorNo(code.replace(/^0+/, "")); return;
-    }
-    if (!ntn && !name) { setErpStatus("not_registered"); return; }
-    setErpStatus("verifying");
-    lookupSAPVendor({ ntn, name })
-      .then((r) => { setErpStatus(r.registered ? "registered" : "not_registered"); setErpVendorNo(r.vendor_number || null); })
-      .catch(() => setErpStatus("error"));
-  }, [invoice?.id, invoice?.supplier_ntn, invoice?.supplier_name, invoice?.vendor_code, invoice?.sap_layout, invoice?.vendor_ntn_check?.status]);
 
   // ── Per-line selection + match status (item-level parking control) ──
   const [matchStatusById, setMatchStatusById] = useState(null); // {lineId: 'matched'|'unmatched'}
@@ -996,7 +971,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
           {invoice.supplier_ntn && (
             // Header shows just the compact pill (single line, so it aligns with
             // the status Badge); the full FBR detail lives in the Vendor
-            // Verification card below.
+            // Information card below.
             <FBRVerificationBadge
               status={fbrInfo?.status || invoice.fbr_verification_status}
             />
@@ -1024,7 +999,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
               {saving ? "Submitting…" : "Submit for Processing"}
             </Button>
           )}
-          {/* FBR verify/re-verify lives on the Vendor Verification card below —
+          {/* FBR verify/re-verify lives on the Vendor Information card below —
               no duplicate button in the header. */}
           {/* No Edit button — fields & line items are edited inline (autosave).
               A subtle hint tells the operator the page is directly editable. */}
@@ -1398,143 +1373,14 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         />
       </div>
 
-      {/* ── Vendor Verification: FBR tax-payer status + SAP ERP registration ── */}
-      <Card title="Vendor Verification" subtitle={invoice.supplier_name || "Supplier compliance checks"}>
-        <div className="flex flex-wrap items-start gap-8">
-          <div>
-            <div className="text-2xs font-semibold text-neutral-500 uppercase tracking-wider mb-1.5">Tax Payer Status (FBR)</div>
-            {invoice.supplier_ntn ? (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  {/* Click the badge to expand/collapse the FBR details */}
-                  <button
-                    type="button"
-                    onClick={() => fbrInfo && setFbrExpanded((v) => !v)}
-                    className="inline-flex items-center gap-1 bg-transparent border-none p-0 cursor-pointer"
-                    title={fbrInfo ? "Click for FBR details" : undefined}
-                  >
-                    <FBRVerificationBadge
-                      status={fbrInfo?.status || invoice.fbr_verification_status || "not_verified"}
-                      source={fbrInfo?.source}
-                    />
-                    {fbrInfo && fbrInfo.status !== "not_found" && (
-                      <span className="text-neutral-400 text-[11px]">{fbrExpanded ? "▲" : "▼"}</span>
-                    )}
-                  </button>
-                  {!fbrLoading && (
-                    <Button variant="ghost" size="xs" onClick={() => { loadFbr(); verifyFBR(invoice.id); }}>
-                      Re-verify
-                    </Button>
-                  )}
-                  {fbrLoading && <span className="text-2xs text-neutral-400">Verifying…</span>}
-                </div>
-                {fbrInfo && fbrInfo.status !== "not_found" && fbrExpanded && (
-                  <div className="text-2xs text-neutral-600 flex flex-col gap-0.5">
-                    <div><span className="text-neutral-400">{taxIdKind(fbrInfo, invoice.supplier_ntn)}:</span> <span className="font-mono">{fbrInfo.ntn || invoice.supplier_ntn}</span></div>
-                    {fbrInfo.taxpayer_name && <div><span className="text-neutral-400">Name:</span> {fbrInfo.taxpayer_name}</div>}
-                    {fbrInfo.business_name && fbrInfo.business_name !== fbrInfo.taxpayer_name && (
-                      <div><span className="text-neutral-400">Business:</span> {fbrInfo.business_name}</div>
-                    )}
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-neutral-400">Registered:</span>
-                      {(fbrInfo.registrations || []).length ? (
-                        fbrInfo.registrations.map((r) => (
-                          <span key={r} className="inline-flex items-center gap-1 text-[11px] font-semibold text-success-dark bg-success-bg border border-success-base px-1.5 py-0.5 rounded">
-                            {r === "IT" ? "Income Tax" : r === "ST" ? "Sales Tax" : r}
-                          </span>
-                        ))
-                      ) : <span className="text-neutral-400">—</span>}
-                    </div>
-                    <div className="text-neutral-400 mt-0.5">Source: {fbrInfo.source === "local_db" ? "FBR ATL" : fbrInfo.source === "live_api" ? "FBR Live" : fbrInfo.source}</div>
-                  </div>
-                )}
-                {fbrInfo && fbrInfo.status === "not_found" && !fbrInfo.income_tax && (
-                  <div className="text-2xs text-warning-dark">NTN not on the Active Taxpayer List.</div>
-                )}
-                {/* Lucky Cement: Income Tax and Sales Tax are separate — a vendor
-                    can be active for one and not the other — plus FBR's profile. */}
-                {fbrInfo && (fbrInfo.income_tax || fbrInfo.sales_tax) && (
-                  <div className="flex flex-col gap-1 text-2xs mt-0.5">
-                    {[["Income Tax", fbrInfo.income_tax], ["Sales Tax", fbrInfo.sales_tax]].map(([label, s]) => {
-                      const st = s?.status || "unknown";
-                      const tone = st === "active"
-                        ? "text-success-dark bg-success-bg border-success-base"
-                        : st === "inactive" || st === "not_found"
-                        ? "text-danger-dark bg-danger-bg border-danger-base"
-                        : "text-neutral-600 bg-neutral-50 border-neutral-200";
-                      const text = st === "active" ? "Active" : st === "inactive" ? "Inactive"
-                        : st === "not_found" ? "Not on ATL" : "Unknown";
-                      return (
-                        <div key={label} className="flex items-center gap-1.5">
-                          <span className="text-neutral-500 w-[68px]">{label}:</span>
-                          <span className={`inline-flex items-center text-[11px] font-semibold px-1.5 py-0.5 rounded border ${tone}`}>{text}</span>
-                          {s?.source && <span className="text-neutral-400">{s.source === "live_api" ? "FBR live" : "FBR ATL"}{s.note ? ` · ${s.note}` : ""}</span>}
-                        </div>
-                      );
-                    })}
-                    {/* NTN details: every field FBR's Taxpayer Profile Inquiry returns,
-                        in FBR's order (as on the IRIS portal); then the ATL details. */}
-                    {(fbrInfo.profile || fbrInfo.income_tax?.name || fbrInfo.sales_tax?.name) && (
-                      <div className="mt-2 border border-neutral-100 rounded-md bg-neutral-25 px-3 py-2 min-w-[320px] max-w-[520px]">
-                        <div className="text-neutral-700 font-semibold mb-1">{taxIdKind(fbrInfo, invoice.supplier_ntn)} Details · {fbrInfo.ntn || invoice.supplier_ntn}</div>
-                        <table className="w-full border-collapse">
-                          <tbody>
-                            {(fbrInfo.profile?.fields || []).map((f) => (
-                              <tr key={f.label} className="border-t border-neutral-100 first:border-t-0">
-                                <td className="py-0.5 pr-3 text-neutral-400 whitespace-nowrap align-top">{f.label}</td>
-                                <td className="py-0.5 text-neutral-700">{f.value}</td>
-                              </tr>
-                            ))}
-                            {[["Income Tax (ATL)", fbrInfo.income_tax], ["Sales Tax (ATL)", fbrInfo.sales_tax]].map(([label, s]) =>
-                              s && (s.name || s.status_date || s.registration_no) ? (
-                                <tr key={label} className="border-t border-neutral-100">
-                                  <td className="py-0.5 pr-3 text-neutral-400 whitespace-nowrap align-top">{label}</td>
-                                  <td className="py-0.5 text-neutral-700">
-                                    {[s.registration_no, s.name, s.business_name && s.business_name !== s.name ? s.business_name : null,
-                                      s.filing_status, s.status_date && `as of ${s.status_date}`].filter(Boolean).join(" · ")}
-                                  </td>
-                                </tr>
-                              ) : null
-                            )}
-                          </tbody>
-                        </table>
-                        {!fbrInfo.profile && (
-                          <div className="text-neutral-400 mt-1">FBR profile not available (live FBR lookup off or no reply).</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {currentUser && !isSupplierViewer && (
-                  <SrbStatusRow invoiceId={invoice.id} taxId={invoice.supplier_ntn}
-                    canEdit={["admin", "ap_manager", "ap_operator", "tax_manager"].includes(currentUser.role)} />
-                )}
-              </div>
-            ) : (
-              <span className="text-2xs text-neutral-400 italic">No supplier NTN to verify</span>
-            )}
-          </div>
-          <div>
-            <div className="text-2xs font-semibold text-neutral-500 uppercase tracking-wider mb-1.5">ERP Registration (SAP)</div>
-            {(() => {
-              const map = {
-                registered: { cls: "bg-success-bg border-success-base text-success-dark", dot: "bg-success-base", label: "Registered" },
-                not_registered: { cls: "bg-warning-bg border-warning-base text-warning-dark", dot: "bg-warning-base", label: "Not Registered" },
-                verifying: { cls: "bg-info-bg border-info-base text-info-dark", dot: "bg-info-base", label: "Checking…" },
-                error: { cls: "bg-neutral-50 border-neutral-200 text-neutral-500", dot: "bg-neutral-400", label: "Unavailable" },
-              };
-              const s = map[erpStatus] || map.error;
-              return (
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-semibold border ${s.cls}`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
-                  {s.label}
-                  {erpStatus === "registered" && erpVendorNo && <span className="font-mono opacity-70 ml-1">#{erpVendorNo}</span>}
-                </span>
-              );
-            })()}
-          </div>
-        </div>
-      </Card>
+      {/* ── Vendor Information: SAP vendor, contact, tax numbers + FBR / SRB, bank ── */}
+      <VendorInfoCard
+        invoice={invoice}
+        fbrInfo={fbrInfo}
+        fbrLoading={fbrLoading}
+        onRecheckFbr={() => { loadFbr(); verifyFBR(invoice.id); }}
+        currentUser={currentUser}
+      />
 
       {/* ── Two-Column: Fields + Line Items ── */}
       {/* The Fields card drives the row height. The Line Items card is absolutely

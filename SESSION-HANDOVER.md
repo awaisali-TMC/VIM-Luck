@@ -22,6 +22,9 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **#71 (1104-b) parked as 5105660765/2027:** MIR4 lists all the vendor's WHT codes with FB's base and amount empty. Open: does
   SAP fill them at posting? Waiting for Simulate in MIR4 and the saved WHT rows. Do not post or approve.
 - **Point 7 test:** POs 1120020508 (hose 70 x 6,750) and 1120020510 (cable 49 x 3,050), same vendor; need GRs, then a TEST PDF.
+- **Vendor Information card** (`VendorInfoCard`, `services/vendor_info.py`, `GET /api/sap/invoices/{id}/vendor-info`) replaces
+  Vendor Verification: SAP vendor, contact, tax numbers + FBR / SRB, bank and payment terms, due date. Offline only. TMC_VIM's
+  access to ADR6, LFBK, BNKA, TIBAN, T052 is unknown; the card names whatever SAP refuses.
 - **SRB (Sindh) status** (`routers/srb.py`, `models/srb_status.py`, `SrbStatusRow`): the user searches on SRB's page and records
   Active / Inactive / Not found, kept per vendor NTN, "check again" after 30 days. Display only, never blocks. **No automatic
   lookup:** SRB's ATL search has a captcha and the portal's terms say "personal use"; do it only with SRB's permission or an API

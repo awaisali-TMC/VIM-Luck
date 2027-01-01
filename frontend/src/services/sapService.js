@@ -52,6 +52,11 @@ export async function attachScanToSAP(invoiceId) {
   return response.data;
 }
 
+/** The invoice's vendor in SAP: contact, tax numbers, bank, payment terms. */
+export async function fetchVendorInfo(invoiceId) {
+  return (await api.get(`${BASE}/invoices/${invoiceId}/vendor-info`)).data;
+}
+
 export async function getSAPEntry(invoiceId) {
   // What SAP recorded for the parked / posted invoice (document, items, FI lines, WHT).
   const response = await api.get(`${BASE}/invoices/${invoiceId}/sap-entry`);
