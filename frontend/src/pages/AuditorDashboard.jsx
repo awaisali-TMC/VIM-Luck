@@ -12,6 +12,7 @@ import api from "../services/api";
 import { tokens } from "../styles/tokens";
 import { CHART_AXIS_STYLE, CHART_GRID_STYLE } from "../utils/chartConfig";
 import { SkeletonDashboard } from "../components/common/Skeleton";
+import { statusLabel } from "../utils/statusLabels";
 
 const STATUS_COLORS = {
   draft: "#94A3B8",
@@ -19,6 +20,7 @@ const STATUS_COLORS = {
   validated: "#10B981",
   pending_approval: "#F59E0B",
   approved: "#059669",
+  parked: "#14B8A6",
   posted: "#8B5CF6",
   exception: "#EF4444",
   rejected: "#B91C1C",
@@ -81,7 +83,7 @@ export default function AuditorDashboard({ onViewInvoice }) {
 
   const counts = overview?.status_counts || {};
   const statusPie = (statusDist?.statuses || []).map((s) => ({
-    name: s.status,
+    name: statusLabel(s.status),
     value: s.count,
     color: STATUS_COLORS[s.status] || "#94A3B8",
   }));

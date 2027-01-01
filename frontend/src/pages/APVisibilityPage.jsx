@@ -6,16 +6,12 @@ import api from "../services/api";
 import { getInvoices } from "../services/invoiceService";
 import { tokens } from "../styles/tokens";
 import { SkeletonDashboard } from "../components/common/Skeleton";
+import { statusLabel } from "../utils/statusLabels";
 
 // Pipeline stages in processing order (exception shown separately)
 const PIPELINE = [
-  { key: "draft", label: "Received" },
-  { key: "pending_processing", label: "Validated" },
-  { key: "validated", label: "Approved" },
-  { key: "pending_approval", label: "In Approval" },
-  { key: "approved", label: "Ready to Post" },
-  { key: "posted", label: "Posted to ERP" },
-];
+  "draft", "pending_processing", "validated", "pending_approval", "approved", "parked", "posted",
+].map((key) => ({ key, label: statusLabel(key) }));
 
 const SOURCE_LABELS = {
   upload: { label: "Web Upload", icon: "🖥" },
@@ -50,22 +46,18 @@ export default function APVisibilityPage({ onViewInvoice }) {
 
   useEffect(() => {
     (async () => {
-      try {
-        const [statusRes, sourceRes, agingRes, invRes] = await Promise.all([
-          api.get("/api/analytics/by-status", { params: { days: 90 } }),
-          api.get("/api/analytics/source-breakdown", { params: { days: 90 } }),
-          api.get("/api/analytics/aging"),
-          getInvoices(0, 100),
-        ]);
-        setStatusDist(statusRes.data);
-        setSources(sourceRes.data);
-        setAging(agingRes.data);
-        setInvoices(invRes.data?.invoices || invRes.invoices || []);
-      } catch {
-        /* sections render their own empty states */
-      } finally {
-        setLoading(false);
-      }
+      // Each section loads on its own: one failed call must not empty the whole page.
+      const [statusRes, sourceRes, agingRes, invRes] = (await Promise.allSettled([
+        api.get("/api/analytics/by-status", { params: { days: 90 } }),
+        api.get("/api/analytics/source-breakdown", { params: { days: 90 } }),
+        api.get("/api/analytics/aging"),
+        getInvoices(0, 100),
+      ])).map((r) => r.value);
+      setStatusDist(statusRes?.data ?? null);
+      setSources(sourceRes?.data ?? null);
+      setAging(agingRes?.data ?? null);
+      setInvoices(invRes?.data?.invoices || invRes?.invoices || []);
+      setLoading(false);
     })();
   }, []);
 
@@ -100,7 +92,7 @@ export default function APVisibilityPage({ onViewInvoice }) {
         <KpiCard
           label="Open in Pipeline"
           value={openCount}
-          sub="Not yet posted to ERP"
+          sub="Not yet posted in SAP"
           accentColor={tokens.color.brand[500]}
           icon="📥"
         />
@@ -199,7 +191,7 @@ export default function APVisibilityPage({ onViewInvoice }) {
                   <div className="text-2xs font-bold text-neutral-700">{count}</div>
                   <div
                     className={`w-full rounded-t-md ${danger ? "bg-danger-base/70" : "bg-brand-300"}`}
-                    style={{ height: `${Math.max((count / max) * 90, 4)}%` }}
+                    style={{ height: `${Math.max((count / max) * 84, 4)}px` }}
                   />
                   <div className="text-2xs text-neutral-500">{bucket}d</div>
                 </div>

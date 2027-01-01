@@ -263,12 +263,17 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   useEffect(() => {
     const ntn = (invoice?.supplier_ntn || "").trim();
     const name = (invoice?.supplier_name || "").trim();
+    // The matched PO names its SAP vendor, so that vendor is registered, unless the NTNs disagree or a transporter may have billed it (freight).
+    const code = (invoice?.vendor_code || "").trim();
+    if (code && invoice?.sap_layout !== "delivery" && invoice?.vendor_ntn_check?.status !== "mismatch") {
+      setErpStatus("registered"); setErpVendorNo(code.replace(/^0+/, "")); return;
+    }
     if (!ntn && !name) { setErpStatus("not_registered"); return; }
     setErpStatus("verifying");
     lookupSAPVendor({ ntn, name })
       .then((r) => { setErpStatus(r.registered ? "registered" : "not_registered"); setErpVendorNo(r.vendor_number || null); })
       .catch(() => setErpStatus("error"));
-  }, [invoice?.id, invoice?.supplier_ntn, invoice?.supplier_name]);
+  }, [invoice?.id, invoice?.supplier_ntn, invoice?.supplier_name, invoice?.vendor_code, invoice?.sap_layout, invoice?.vendor_ntn_check?.status]);
 
   // ── Per-line selection + match status (item-level parking control) ──
   const [matchStatusById, setMatchStatusById] = useState(null); // {lineId: 'matched'|'unmatched'}

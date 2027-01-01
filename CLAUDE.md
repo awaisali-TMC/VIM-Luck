@@ -67,6 +67,7 @@ py -3 backend/test_sap_workflow.py          # SAP approval workflow: park+event 
 py -3 backend/test_sap_employee.py          # SAP employee login (ztmc_login) + ZINI_VERIFY hierarchy gate, offline (mock HTTP, fake SAP); own DB
 py -3 backend/test_header_text_pernr.py     # park HEADER_TXT (BKTXT) = 8-digit PERNR + space + text(16), offline; fake SAP
 py -3 backend/test_bulk_delete.py           # Inbox "Delete selected": soft delete, SAP invoices skipped unless admin vim_only; own DB
+py -3 backend/test_analytics.py            # dashboards leave deleted invoices out; offline, own DB
 py -3 backend/test_fbr_status.py           # Income Tax / Sales Tax badges: unknown instead of a guess; offline, FBR stubbed
 py -3 backend/test_srn_list.py              # GRN summary in the upload ticks exactly its SRNs; offline, Gemini stubbed; own DB
 py -3 backend/test_receiver_ntn.py          # receiver NTN: extracted when printed, stored, shown, editable; own DB

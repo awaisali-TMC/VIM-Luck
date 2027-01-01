@@ -13,6 +13,10 @@ from app.models.invoice import Invoice, InvoiceLineItem
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
+# Deleting an invoice only marks it, so every figure here leaves those rows out,
+# as the Inbox and Reports do.
+_LIVE = func.coalesce(Invoice.is_deleted, 0) == 0
+
 
 @router.get("/overview")
 async def get_overview(
@@ -23,17 +27,17 @@ async def get_overview(
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     # Total invoices in period
-    total_q = select(func.count(Invoice.id)).where(Invoice.created_at >= cutoff)
+    total_q = select(func.count(Invoice.id)).where(_LIVE, Invoice.created_at >= cutoff)
     total = (await db.execute(total_q)).scalar() or 0
 
     # Total amount in period
-    amount_q = select(func.sum(Invoice.total_amount)).where(Invoice.created_at >= cutoff)
+    amount_q = select(func.sum(Invoice.total_amount)).where(_LIVE, Invoice.created_at >= cutoff)
     total_amount = (await db.execute(amount_q)).scalar() or 0
 
     # Status distribution
     status_q = (
         select(Invoice.status, func.count(Invoice.id).label("count"))
-        .where(Invoice.created_at >= cutoff)
+        .where(_LIVE, Invoice.created_at >= cutoff)
         .group_by(Invoice.status)
     )
     status_rows = (await db.execute(status_q)).all()
@@ -41,13 +45,13 @@ async def get_overview(
 
     # Average confidence
     conf_q = select(func.avg(Invoice.overall_confidence)).where(
-        and_(Invoice.created_at >= cutoff, Invoice.overall_confidence.isnot(None))
+        and_(_LIVE, Invoice.created_at >= cutoff, Invoice.overall_confidence.isnot(None))
     )
     avg_confidence = (await db.execute(conf_q)).scalar() or 0
 
     # Average processing time
     proc_q = select(func.avg(Invoice.processing_time_ms)).where(
-        and_(Invoice.created_at >= cutoff, Invoice.processing_time_ms.isnot(None))
+        and_(_LIVE, Invoice.created_at >= cutoff, Invoice.processing_time_ms.isnot(None))
     )
     avg_processing_ms = (await db.execute(proc_q)).scalar() or 0
 
@@ -99,7 +103,7 @@ async def get_volume_trend(
             func.sum(Invoice.total_amount).label("total_amount"),
             func.avg(Invoice.overall_confidence).label("avg_confidence"),
         )
-        .where(Invoice.created_at >= cutoff)
+        .where(_LIVE, Invoice.created_at >= cutoff)
         .group_by(date_expr)
         .order_by(date_expr)
     )
@@ -136,7 +140,7 @@ async def get_by_supplier(
             func.avg(Invoice.overall_confidence).label("avg_confidence"),
             func.sum(case((Invoice.status == "exception", 1), else_=0)).label("exception_count"),
         )
-        .where(and_(Invoice.created_at >= cutoff, Invoice.supplier_name.isnot(None)))
+        .where(and_(_LIVE, Invoice.created_at >= cutoff, Invoice.supplier_name.isnot(None)))
         .group_by(Invoice.supplier_name)
         .order_by(func.sum(Invoice.total_amount).desc())
         .limit(limit)
@@ -171,7 +175,7 @@ async def get_by_status(
             func.count(Invoice.id).label("count"),
             func.sum(Invoice.total_amount).label("total_amount"),
         )
-        .where(Invoice.created_at >= cutoff)
+        .where(_LIVE, Invoice.created_at >= cutoff)
         .group_by(Invoice.status)
         .order_by(func.count(Invoice.id).desc())
     )
@@ -203,7 +207,7 @@ async def get_by_document_type(
             func.count(Invoice.id).label("count"),
             func.sum(Invoice.total_amount).label("total_amount"),
         )
-        .where(Invoice.created_at >= cutoff)
+        .where(_LIVE, Invoice.created_at >= cutoff)
         .group_by(Invoice.document_type)
         .order_by(func.count(Invoice.id).desc())
     )
@@ -236,7 +240,7 @@ async def get_tax_summary(
         func.sum(Invoice.wht_amount).label("total_wht"),
         func.sum(Invoice.subtotal_amount).label("total_subtotal"),
         func.sum(Invoice.total_amount).label("total_amount"),
-    ).where(Invoice.created_at >= cutoff)
+    ).where(_LIVE, Invoice.created_at >= cutoff)
 
     row = (await db.execute(q)).one()
     return {
@@ -263,7 +267,7 @@ async def get_fbr_compliance(
             Invoice.fbr_verification_status,
             func.count(Invoice.id).label("count"),
         )
-        .where(Invoice.created_at >= cutoff)
+        .where(_LIVE, Invoice.created_at >= cutoff)
         .group_by(Invoice.fbr_verification_status)
     )
     fbr_rows = (await db.execute(fbr_q)).all()
@@ -275,7 +279,7 @@ async def get_fbr_compliance(
             Invoice.wht_compliance_status,
             func.count(Invoice.id).label("count"),
         )
-        .where(and_(Invoice.created_at >= cutoff, Invoice.wht_compliance_status.isnot(None)))
+        .where(and_(_LIVE, Invoice.created_at >= cutoff, Invoice.wht_compliance_status.isnot(None)))
         .group_by(Invoice.wht_compliance_status)
     )
     wht_rows = (await db.execute(wht_q)).all()
@@ -303,7 +307,7 @@ async def get_currency_breakdown(
             func.count(Invoice.id).label("count"),
             func.sum(Invoice.total_amount).label("total_amount"),
         )
-        .where(Invoice.created_at >= cutoff)
+        .where(_LIVE, Invoice.created_at >= cutoff)
         .group_by(Invoice.currency)
         .order_by(func.sum(Invoice.total_amount).desc())
     )
@@ -329,7 +333,7 @@ async def get_aging(db: AsyncSession = Depends(get_db)):
     # Only look at non-terminal invoices
     q = (
         select(Invoice)
-        .where(Invoice.status.notin_(["posted"]))
+        .where(_LIVE, Invoice.status.notin_(["posted"]))
         .order_by(Invoice.created_at.asc())
     )
     result = await db.execute(q)
@@ -386,14 +390,17 @@ async def get_source_breakdown(
     """Invoice count by source (upload vs email)."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
+    # "web_upload" and "upload" (and no value) are all the web upload screen.
+    source = case(
+        (func.coalesce(Invoice.source_type, "").in_(["", "web_upload"]), "upload"), else_=Invoice.source_type)
     q = (
         select(
-            Invoice.source_type,
+            source,
             func.count(Invoice.id).label("count"),
             func.sum(Invoice.total_amount).label("total_amount"),
         )
-        .where(Invoice.created_at >= cutoff)
-        .group_by(Invoice.source_type)
+        .where(_LIVE, Invoice.created_at >= cutoff)
+        .group_by(source)
     )
     rows = (await db.execute(q)).all()
     return {

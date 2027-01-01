@@ -16,6 +16,7 @@ const FBR_STATUS_LABELS = {
   verified_active: "Verified — Active",
   verified_inactive: "Verified — Inactive",
   not_verified: "Not Verified",
+  not_found: "Not on ATL",
   verification_failed: "Verification Failed",
 };
 

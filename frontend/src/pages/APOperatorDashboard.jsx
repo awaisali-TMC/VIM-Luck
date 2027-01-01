@@ -14,17 +14,7 @@ import { getInvoices } from "../services/invoiceService";
 import { tokens } from "../styles/tokens";
 import { CHART_AXIS_STYLE } from "../utils/chartConfig";
 import { SkeletonDashboard } from "../components/common/Skeleton";
-
-const STAGE_LABELS = {
-  draft: "Received",
-  pending_processing: "Validated",
-  validated: "Approved",
-  pending_approval: "In Approval",
-  approved: "Ready to Post",
-  posted: "Posted",
-  exception: "Exception",
-  rejected: "Rejected",
-};
+import { statusLabel } from "../utils/statusLabels";
 
 export default function APOperatorDashboard({ onViewInvoice, onOpenInbox }) {
   const [loading, setLoading] = useState(true);
@@ -63,7 +53,7 @@ export default function APOperatorDashboard({ onViewInvoice, onOpenInbox }) {
   const openCount = total - (counts.posted || 0) - (counts.parked || 0) - (counts.rejected || 0);
 
   const pipelineData = (statusDist?.statuses || []).map((s) => ({
-    stage: STAGE_LABELS[s.status] || s.status,
+    stage: statusLabel(s.status),
     count: s.count,
   }));
 
@@ -79,7 +69,7 @@ export default function APOperatorDashboard({ onViewInvoice, onOpenInbox }) {
     <div>
       {/* KPIs — live, last 30 days */}
       <div className="grid grid-cols-5 gap-4 mb-6">
-        <KpiCard size="lg" label="In Pipeline" value={String(openCount)} sub="Not yet posted" accentColor={tokens.color.brand[500]} icon="📥" />
+        <KpiCard size="lg" label="In Pipeline" value={String(openCount)} sub="Not yet in SAP" accentColor={tokens.color.brand[500]} icon="📥" />
         <KpiCard size="lg" label="Invoices (30d)" value={String(total)} sub={`PKR ${Number(overview?.total_amount || 0).toLocaleString()}`} accentColor={tokens.color.status.success.base} icon="✓" />
         <KpiCard size="lg" label="Avg Confidence" value={`${overview?.avg_confidence || 0}%`} sub="AI extraction" accentColor={tokens.color.status.info.base} icon="🤖" />
         <KpiCard size="lg" label="Exceptions" value={String(counts.exception || 0)} sub={`${overview?.exception_rate || 0}% of volume`} accentColor={tokens.color.status.warning.base} icon="⚠" />

@@ -71,6 +71,29 @@ function findDuplicates(invoices) {
 }
 
 // In SAP (parked / posted): only an admin may remove these, and from VIM only.
+// The rows the Inbox is showing (all pages), as a CSV that Excel opens.
+function exportCsv(rows) {
+  const cell = (v) => {
+    let s = String(v ?? "");
+    if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; // never a formula in Excel
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const lines = [
+    ["ID", "Invoice", "Vendor", "Vendor NTN / CNIC", "Invoice date", "Currency", "Amount", "Status", "SAP document", "Created"],
+    ...rows.map((inv) => [
+      inv.id, inv.invoice_number, inv.supplier_name, inv.supplier_ntn, inv.invoice_date, inv.currency,
+      inv.total_amount, STATUS_LABELS[inv.status] || inv.status, inv.sap_document_number,
+      inv.created_at ? new Date(inv.created_at).toLocaleString() : "",
+    ]),
+  ].map((r) => r.map(cell).join(","));
+  const url = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "invoices.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 const inSap = (inv) => !!inv.sap_doc_status || ["parked", "posted"].includes(inv.status);
 
 export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = false }) {
@@ -464,7 +487,7 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
         <KpiCard size="lg" label="Total Invoices" value={String(statusCounts.all)} sub="All time" accentColor={tokens.color.brand[500]} icon="📄" />
         <KpiCard size="lg" label="Needs Review" value={String(statusCounts.review)} sub="Draft & pending" accentColor={tokens.color.status.warning.base} icon="👁" />
         <KpiCard size="lg" label="In Approval" value={String(statusCounts.approval)} sub="Pending approval" accentColor={tokens.color.status.pending.base} icon="⏳" />
-        <KpiCard size="lg" label="Posted" value={String(statusCounts.posted)} sub={statusCounts.all > 0 ? `${((statusCounts.posted / statusCounts.all) * 100).toFixed(1)}% of total` : "0%"} accentColor={tokens.color.status.success.base} icon="✓" />
+        <KpiCard size="lg" label="Sent to SAP" value={String(statusCounts.posted)} sub={statusCounts.all > 0 ? `${((statusCounts.posted / statusCounts.all) * 100).toFixed(1)}% of total` : "0%"} accentColor={tokens.color.status.success.base} icon="✓" />
         <KpiCard size="lg" label="Exceptions" value={String(statusCounts.exception)} sub="Needs attention" accentColor={tokens.color.status.danger.base} icon="⚠" />
       </div>
 
@@ -478,7 +501,7 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
                 Delete selected ({selected.size})
               </Button>
             )}
-            <Button variant="secondary" size="xs">&#8595; Export</Button>
+            <Button variant="secondary" size="xs" disabled={filtered.length === 0} onClick={() => exportCsv(filtered)}>&#8595; Export</Button>
             <Button variant="primary" size="xs" onClick={onUpload}>
               &#128228; Upload Invoice
             </Button>
@@ -495,7 +518,7 @@ export default function InvoiceListPage({ onViewInvoice, onUpload, isAdmin = fal
               { key: "review", label: "Needs Review", count: statusCounts.review },
               { key: "approval", label: "In Approval", count: statusCounts.approval },
               { key: "exception", label: "Exceptions", count: statusCounts.exception },
-              { key: "posted", label: "Posted", count: statusCounts.posted },
+              { key: "posted", label: "Sent to SAP", count: statusCounts.posted },
             ]}
           />
           <FilterBar
