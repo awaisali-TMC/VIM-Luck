@@ -1,3 +1,4 @@
+import { useState } from "react";
 import Card from "../common/Card";
 
 const FIELD_GROUPS = [
@@ -35,9 +36,8 @@ const FIELD_GROUPS = [
     title: "Financial Details",
     fields: [
       { key: "subtotal_amount", label: "Subtotal", type: "number" },
-      { key: "tax_amount", label: "Tax Amount", type: "number" },
-      { key: "gst_amount", label: "GST Amount", type: "number" },
-      { key: "wht_amount", label: "WHT Amount", type: "number" },
+      // One tax line (client): a PO-flip invoice keeps the same tax in gst_amount too.
+      { key: "tax_amount", label: "GST/Tax Amount", type: "number", fallback: "gst_amount" },
       { key: "total_amount", label: "Total Amount", type: "number" },
       { key: "bank_iban", label: "Bank IBAN" },
     ],
@@ -59,12 +59,47 @@ function formatValue(value, type) {
   return String(value);
 }
 
+/**
+ * Due Date: the one on the invoice, or, when that is empty, the one the vendor's
+ * payment terms give. The worked-out date is only shown, never saved, so it follows
+ * the baseline date; a date the user types is saved and wins.
+ */
+function DueDateField({ saved, due, editing, value, onChange, onSave, className }) {
+  const [typing, setTyping] = useState(false);
+  const auto = !saved && due ? due.value : "";
+  const note = auto && !typing && <div className="mt-0.5 text-2xs font-normal text-neutral-400">{due.note}</div>;
+  if (!editing) return <>{saved || auto || "—"}{note}</>;
+  return (
+    <>
+      <input
+        type="text"
+        aria-label="Due Date"
+        value={typing ? value : value || auto}
+        onFocus={() => { setTyping(true); if (!value && auto) onChange(auto); }}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => {
+          setTyping(false);
+          const kept = e.target.value.trim() === auto ? "" : e.target.value.trim();
+          onChange(kept);
+          if (kept !== (saved || "")) onSave(kept);
+        }}
+        className={className}
+      />
+      {note}
+    </>
+  );
+}
+
+const INPUT_CLASS = `w-full bg-neutral-0 border border-neutral-200 rounded-base px-2 py-1 text-xs
+                                       outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400/20 transition-colors`;
+
 export default function InvoiceDetailFields({
   invoice,
   editing,
   editFields,
   onFieldChange,
   onFieldBlur,   // (key, value) => persist a single field (inline autosave)
+  due,           // {value, note}: due date from the vendor's payment terms, if known
 }) {
   if (!invoice) return null;
 
@@ -90,7 +125,7 @@ export default function InvoiceDetailFields({
             <table className="w-full border-collapse text-xs">
               <tbody>
                 {group.fields.map((field, i) => {
-                  const rawValue = invoice[field.key];
+                  const rawValue = invoice[field.key] ?? invoice[field.fallback];
                   const conf = confidences[field.key];
                   const colors = confidenceColor(conf);
 
@@ -110,6 +145,13 @@ export default function InvoiceDetailFields({
                           rawValue
                             ? <span className="font-mono">{rawValue}</span>
                             : <span className="text-neutral-400 font-normal">{field.empty || "—"}</span>
+                        ) : field.key === "due_date" ? (
+                          <DueDateField
+                            saved={rawValue} due={due} editing={editing} className={INPUT_CLASS}
+                            value={editFields?.due_date ?? ""}
+                            onChange={(v) => onFieldChange("due_date", v)}
+                            onSave={(v) => onFieldBlur?.("due_date", v)}
+                          />
                         ) : editing ? (
                           <input
                             type={field.type === "number" ? "number" : "text"}
@@ -133,8 +175,7 @@ export default function InvoiceDetailFields({
                                   : e.target.value
                               )
                             }
-                            className="w-full bg-neutral-0 border border-neutral-200 rounded-base px-2 py-1 text-xs
-                                       outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400/20 transition-colors"
+                            className={INPUT_CLASS}
                           />
                         ) : (
                           formatValue(rawValue, field.type)

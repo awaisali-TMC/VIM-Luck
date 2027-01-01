@@ -250,6 +250,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
 
   // ── FBR ATL detail for this supplier (rich: name, business, IT/ST lists) ──
   const [fbrInfo, setFbrInfo] = useState(null);
+  const [dueFromTerms, setDueFromTerms] = useState(null); // {value, note} from the vendor's payment terms
   const [fbrLoading, setFbrLoading] = useState(false);
   const loadFbr = () => {
     const ntn = (invoice?.supplier_ntn || "").trim();
@@ -360,15 +361,16 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
     "invoice_number", "invoice_date", "due_date", "currency", "document_type",
     "po_reference", "supplier_name", "supplier_address", "supplier_ntn",
     "receiver_name", "receiver_address", "receiver_ntn", "subtotal_amount", "tax_amount",
-    "gst_amount", "wht_amount", "total_amount", "bank_iban",
+    "total_amount", "bank_iban",
   ];
   const [inlineFields, setInlineFields] = useState({});
   useEffect(() => {
     if (!invoice) return;
     const seed = {};
     for (const k of INLINE_FIELD_KEYS) {
-      seed[k] = invoice[k] ?? (["subtotal_amount", "tax_amount", "gst_amount", "wht_amount", "total_amount"].includes(k) ? null : "");
+      seed[k] = invoice[k] ?? (["subtotal_amount", "tax_amount", "total_amount"].includes(k) ? null : "");
     }
+    seed.tax_amount ??= invoice.gst_amount; // one tax field on screen
     setInlineFields(seed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoice?.id]);
@@ -379,7 +381,9 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
   const handleInlineFieldSave = async (field, value) => {
     if (invoice?.[field] === value) return; // unchanged
     try {
-      await updateInvoice(invoice.id, { [field]: value });
+      const patch = { [field]: value };
+      if (field === "tax_amount" && invoice.gst_amount != null) patch.gst_amount = value; // never leave the old tax behind
+      await updateInvoice(invoice.id, patch);
       await refetch();
     } catch (err) {
       setValidateError(err.response?.data?.detail || "Failed to save field.");
@@ -1367,7 +1371,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         <KpiCard
           label="Invoice Date"
           value={invoice.invoice_date || "---"}
-          sub={invoice.due_date ? `Due: ${invoice.due_date}` : undefined}
+          sub={invoice.due_date || dueFromTerms ? `Due: ${invoice.due_date || dueFromTerms.value}` : undefined}
           accentColor={tokens.color.status.posted.base}
           icon="&#128197;"
         />
@@ -1380,6 +1384,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
         fbrLoading={fbrLoading}
         onRecheckFbr={() => { loadFbr(); verifyFBR(invoice.id); }}
         currentUser={currentUser}
+        onDue={setDueFromTerms}
       />
 
       {/* ── Two-Column: Fields + Line Items ── */}
@@ -1394,6 +1399,7 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
           editFields={inlineFields}
           onFieldChange={handleInlineFieldChange}
           onFieldBlur={handleInlineFieldSave}
+          due={dueFromTerms}
         />
         {/* "+ Add line" is hidden for now (operators shouldn't add lines that
             aren't on the vendor's document) — re-enable by passing

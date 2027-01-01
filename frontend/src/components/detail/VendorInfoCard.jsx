@@ -45,9 +45,10 @@ function Column({ title, children }) {
 /**
  * Everything about the invoice's vendor in one look: its SAP record, contact,
  * tax numbers with FBR / SRB status, and bank and payment terms.
- * Props: invoice, fbrInfo, fbrLoading, onRecheckFbr, currentUser.
+ * Props: invoice, fbrInfo, fbrLoading, onRecheckFbr, currentUser, onDue (the due date from
+ * the payment terms, {value, note}, or null while it is not known).
  */
-export default function VendorInfoCard({ invoice, fbrInfo, fbrLoading, onRecheckFbr, currentUser }) {
+export default function VendorInfoCard({ invoice, fbrInfo, fbrLoading, onRecheckFbr, currentUser, onDue }) {
   const isSupplier = !currentUser || currentUser.role === "supplier";
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -73,6 +74,13 @@ export default function VendorInfoCard({ invoice, fbrInfo, fbrLoading, onRecheck
   }, [isSupplier, invoice.id, invoice.matched_po_id, invoice.supplier_ntn, invoice.supplier_name,
     invoice.sap_layout, invoice.invoice_date, invoice.sap_baseline_date]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const due = data?.due;
+    onDue?.(due ? {
+      value: day(due.date),
+      note: `From payment terms ${data.vendor.terms.code}: ${due.from} + ${due.days} days`,
+    } : null);
+  }, [data, onDue]);
 
   const v = data?.vendor;
   const taxId = (invoice.supplier_ntn || "").trim();

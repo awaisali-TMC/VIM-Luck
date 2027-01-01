@@ -30,7 +30,10 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   lookup:** SRB's ATL search has a captcha and the portal's terms say "personal use"; do it only with SRB's permission or an API
   (email to e.support@srb.gos.pk drafted for the client). The SRB POS API guide only reports sales, no status.
 - **Vendor card on AUP (invoice 71):** works; ADR6, T052 and LFBK refused. One Basis email drafted: T030K, LFBK, BNKA, TIBAN, ADR6,
-  T052, plus BSIK for the new **Open items** button (`VendorOpenItems`, `services/vendor_open_items.py`), which is tested offline only.
+  T052, plus BSIK for the new **Open items** button (`VendorOpenItems`, `services/vendor_open_items.py`), which AUP also refuses (BSIK).
+- **Invoice Fields (1 Jan):** empty Due Date is filled from the payment terms (needs T052 on AUP); WHT Amount and GST Amount rows
+  removed, Tax Amount is now "GST/Tax Amount". The Withholding Tax card is unchanged. Seen locally on fake SAP only.
+- Invoice 68: the paper's tax is 33,492 but Calculate Tax at 18% gives 60,749.82, so SAP would owe about 27,258 more than billed. Do not park.
 - **Import PO case (user's `Import PO.docx`, NOT built):** foreign PO 1020002468 (EUR, vendor 52000940); insurance bill of EFU (vendor
   54002192), posted by hand as 5105658654/2025: gross PKR 1,477, tax 147 with `IL` (manual amount, no rate), condition INSP spread over the
   PO items, 60.00 each on items 10, 20 and 30. VIM's freight route can't do it: it sends the planned amount, not the billed one; `IL` has
