@@ -3,6 +3,7 @@ import Card from "../common/Card";
 import Button from "../common/Button";
 import FBRVerificationBadge from "../common/FBRVerificationBadge";
 import { SkeletonLines } from "../common/Skeleton";
+import VendorOpenItems from "./VendorOpenItems";
 import SrbStatusRow from "./SrbStatusRow";
 import { fetchVendorInfo } from "../../services/sapService";
 
@@ -52,6 +53,7 @@ export default function VendorInfoCard({ invoice, fbrInfo, fbrLoading, onRecheck
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(!isSupplier);
   const [showFbr, setShowFbr] = useState(false);
+  const [showOpen, setShowOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (isSupplier) return;
@@ -182,6 +184,9 @@ export default function VendorInfoCard({ invoice, fbrInfo, fbrLoading, onRecheck
                   <Row label="Due date" value={data.due && `${day(data.due.date)} (${data.due.from} + ${data.due.days} days)`} />
                   <Row label="Reconciliation a/c" value={v.reconciliation_account} mono />
                   <Row label="WHT types" value={v.wht_types.join(", ")} mono />
+                  <Button size="xs" variant="secondary" className="self-start mt-1" onClick={() => setShowOpen((x) => !x)}>
+                    {showOpen ? "Hide open items ▲" : "Open items ▼"}
+                  </Button>
                 </div>
               </>
             ) : none}
@@ -196,6 +201,7 @@ export default function VendorInfoCard({ invoice, fbrInfo, fbrLoading, onRecheck
           </div>
         </div>
       )}
+      {showOpen && v && <VendorOpenItems key={`${invoice.id}-${v.number}`} invoice={invoice} />}
       {(v?.problems || []).map((p) => <div key={p} className="mt-3 text-2xs text-warning-dark">{p}</div>)}
     </Card>
   );

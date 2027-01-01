@@ -18,7 +18,7 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **Invoice page order (user, 1 Jan):** 1 PO Matching, 2 Goods receipts / freight, 3 Withholding tax, 4 SAP fields, 5 Simulate, numbered,
   with a "Next step" bar under a matched PO, so the user only goes down. Freight is still chosen in step 4 (Items to park).
 - **Simulate shows GL accounts** (`services/gl_accounts.py`): vendor LFB1-AKONT, GR/IR from the receipt's own FI document
-  (BKPF AWTYP MKPF -> BSEG KTOSL WRX), input tax T030K, names SKAT. Offline only. TMC_VIM's access to T030K / SKAT / T001 is unknown.
+  (BKPF AWTYP MKPF -> BSEG KTOSL WRX), input tax T030K, names SKAT. Offline only. Seen on AUP (invoice 68): vendor 12350010 and GR/IR 22990040 with names, balanced, SAP no errors; only T030K is refused (access requested).
 - **#71 (1104-b) parked as 5105660765/2027:** MIR4 lists all the vendor's WHT codes with FB's base and amount empty. Open: does
   SAP fill them at posting? Waiting for Simulate in MIR4 and the saved WHT rows. Do not post or approve.
 - **Point 7 test:** POs 1120020508 (hose 70 x 6,750) and 1120020510 (cable 49 x 3,050), same vendor; need GRs, then a TEST PDF.
@@ -29,7 +29,13 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
   Active / Inactive / Not found, kept per vendor NTN, "check again" after 30 days. Display only, never blocks. **No automatic
   lookup:** SRB's ATL search has a captcha and the portal's terms say "personal use"; do it only with SRB's permission or an API
   (email to e.support@srb.gos.pk drafted for the client). The SRB POS API guide only reports sales, no status.
-- Invoice 68 has a misread vendor NTN (1363107, should be 1363707). `DEMO-…` test invoices are still in the lists.
+- **Vendor card on AUP (invoice 71):** works; ADR6, T052 and LFBK refused. One Basis email drafted: T030K, LFBK, BNKA, TIBAN, ADR6,
+  T052, plus BSIK for the new **Open items** button (`VendorOpenItems`, `services/vendor_open_items.py`), which is tested offline only.
+- **Import PO case (user's `Import PO.docx`, NOT built):** foreign PO 1020002468 (EUR, vendor 52000940); insurance bill of EFU (vendor
+  54002192), posted by hand as 5105658654/2025: gross PKR 1,477, tax 147 with `IL` (manual amount, no rate), condition INSP spread over the
+  PO items, 60.00 each on items 10, 20 and 30. VIM's freight route can't do it: it sends the planned amount, not the billed one; `IL` has
+  no rate, so the tax would be 0; and each condition must be ticked per item. To ask: how the bill is split over the items.
+- Invoice 68's misread vendor NTN was blocked by the Sales Tax rule, then corrected by the user to 1363707-0. `DEMO-…` test invoices are still in the lists.
 
 ## 2026-12-31 — read with the START HERE below
 

@@ -83,9 +83,35 @@ if __name__ == "__main__":
                    and "LFBK" in v["problems"][0] and "ADR6" in v["problems"][0], v)
         finally:
             sap_entry._read = real
+        print("OPEN ITEMS")
+        r = client.get(f"/api/sap/invoices/{a}/vendor-open-items")
+        o = r.json()
+        by = {x["document"]: x for x in o.get("items", [])}
+        expect("bills, credit note and advance; a noted item is left out",
+               sorted(by) == ["1500000009", "1700000003", "5100000011", "5100000012"], r.text[:300])
+        expect("owed is positive, a debit negative", by["5100000011"]["amount"] == 850000 and by["1700000003"]["amount"] == -50000)
+        expect("due date: base date + net days (the last term filled in)", by["5100000011"]["due_date"] == "2026-02-07"
+               and by["5100000012"]["due_date"] == "2099-02-15", by)
+        expect("a credit note is due at once and never overdue", by["1700000003"]["due_date"] == "2026-02-20"
+               and by["1700000003"]["overdue_days"] == 0)
+        expect("totals: advance apart, overdue only past due bills", o["total"] == 2000000 and o["overdue"] == 850000
+               and o["special_total"] == -300000 and o["truncated"] is False, o)
+
+        def no_bsik(sap, table, *args, **kw):
+            if table == "BSIK":
+                raise RuntimeError("NOT_AUTHORIZED")
+            return real(sap, table, *args, **kw)
+        sap_entry._read = no_bsik
+        try:
+            r = client.get(f"/api/sap/invoices/{a}/vendor-open-items")
+            expect("no access: names the table to ask for", r.status_code == 502 and "BSIK" in r.json()["detail"]
+                   and "TMC_VIM" in r.json()["detail"], r.text)
+        finally:
+            sap_entry._read = real
         b = invoice(client, 2, "9999999-9", "Nobody Knows This Vendor")
         expect("unknown vendor: said in words", client.get(url(b)).json()["vendor"] is None
                and "No vendor in SAP" in client.get(url(b)).json()["message"])
+        expect("...and no open items either", client.get(f"/api/sap/invoices/{b}/vendor-open-items").status_code == 409)
         blocked = invoice(client, 3, "7788990-3", "Sindh Chemical Traders")
         expect("a blocked vendor says so", client.get(url(blocked)).json()["vendor"]["state"] == "blocked")
         expect("the baseline date wins over the invoice date", due_date(45, "2026-11-28", "2026-11-01")["date"] == "2027-01-12")

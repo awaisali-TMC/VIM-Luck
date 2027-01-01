@@ -57,6 +57,11 @@ export async function fetchVendorInfo(invoiceId) {
   return (await api.get(`${BASE}/invoices/${invoiceId}/vendor-info`)).data;
 }
 
+/** The vendor's posted, unpaid items in SAP (MIR4's OI button). */
+export async function fetchVendorOpenItems(invoiceId) {
+  return (await api.get(`${BASE}/invoices/${invoiceId}/vendor-open-items`)).data;
+}
+
 export async function getSAPEntry(invoiceId) {
   // What SAP recorded for the parked / posted invoice (document, items, FI lines, WHT).
   const response = await api.get(`${BASE}/invoices/${invoiceId}/sap-entry`);

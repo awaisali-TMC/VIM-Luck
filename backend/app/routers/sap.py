@@ -957,14 +957,36 @@ async def get_invoice_sales_tax_check(invoice_id: int, db: AsyncSession = Depend
     return await check(db, inv, want_kind=True)
 
 
+async def _invoice_vendor(db: AsyncSession, inv: Invoice) -> dict:
+    """{number, found_as, company, po_number, message}: the SAP vendor of an invoice. The
+    matched PO's vendor; without a PO (or for a freight invoice) the one found by the
+    invoice's NTN, else by its name. No number = `message` says why. Raises on SAP errors."""
+    from app.services.sap_po_service import lookup_vendor
+    po = (await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == inv.matched_po_id))).scalar_one_or_none() \
+        if inv.matched_po_id else None
+    out = {"number": None, "found_as": None, "message": None, "po_number": "",
+           "company": (po.company_code if po else None) or inv.sap_company_code or ""}
+    if po and inv.sap_layout == "delivery":
+        try:
+            party = await _invoice_party(inv, out["company"], po.sap_vendor_number, [])
+        except ValueError as exc:
+            return {**out, "message": str(exc)}
+        return {**out, "number": party["vendor_number"], "found_as": "the freight invoice's NTN"}
+    if po and po.sap_vendor_number:
+        return {**out, "number": po.sap_vendor_number, "found_as": "vendor on the matched PO", "po_number": po.po_number}
+    hit = await asyncio.to_thread(lookup_vendor, inv.supplier_ntn or "", inv.supplier_name or "")
+    if not hit.get("registered"):
+        return {**out, "message": "No vendor in SAP has this invoice's NTN / CNIC or name."}
+    return {**out, "number": hit["vendor_number"],
+            "found_as": "same NTN / CNIC" if hit["matched_by"] == "ntn" else "similar name, please check"}
+
+
 @router.get("/invoices/{invoice_id}/vendor-info")
 async def get_invoice_vendor_info(invoice_id: int, db: AsyncSession = Depends(get_db),
                                   user: InternalUser = Depends(get_current_internal_user)):
     """Vendor Information card: who the invoice's vendor is in SAP (contact, tax numbers,
-    bank, payment terms). The matched PO's vendor; without a PO (or for a freight invoice)
-    the one found by the invoice's NTN, else by its name."""
+    bank, payment terms)."""
     from app.services import vendor_info
-    from app.services.sap_po_service import lookup_vendor
     inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -972,34 +994,46 @@ async def get_invoice_vendor_info(invoice_id: int, db: AsyncSession = Depends(ge
     if not settings.SAP_ENABLED:
         return {**out, "message": "SAP is not enabled."}
     _ensure_dll()
-    po = (await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == inv.matched_po_id))).scalar_one_or_none() \
-        if inv.matched_po_id else None
-    company = (po.company_code if po else None) or inv.sap_company_code or ""
     try:
-        if po and po.sap_vendor_number and inv.sap_layout != "delivery":
-            number, found_as = po.sap_vendor_number, "vendor on the matched PO"
-        elif po and inv.sap_layout == "delivery":
-            try:
-                number = (await _invoice_party(inv, company, po.sap_vendor_number, []))["vendor_number"]
-            except ValueError as exc:
-                return {**out, "message": str(exc)}
-            found_as = "the freight invoice's NTN"
-        else:
-            hit = await asyncio.to_thread(lookup_vendor, inv.supplier_ntn or "", inv.supplier_name or "")
-            if not hit.get("registered"):
-                return {**out, "message": "No vendor in SAP has this invoice's NTN / CNIC or name."}
-            number = hit["vendor_number"]
-            found_as = "same NTN / CNIC" if hit["matched_by"] == "ntn" else "similar name, please check"
-        vendor = await asyncio.to_thread(vendor_info.read, number, company,
-                                         po.po_number if po and inv.sap_layout != "delivery" else "")
+        who = await _invoice_vendor(db, inv)
+        if not who["number"]:
+            return {**out, "message": who["message"]}
+        vendor = await asyncio.to_thread(vendor_info.read, who["number"], who["company"], who["po_number"])
     except Exception as exc:
         logger.exception("Vendor of invoice %s not read from SAP", invoice_id)
         raise HTTPException(status_code=502, detail="Could not read the vendor from SAP: "
                             + " ".join(f"{type(exc).__name__}: {exc}".split())[:200])
     if not vendor:
-        return {**out, "message": f"SAP has no vendor {number.lstrip('0')}."}
-    return {**out, "vendor": vendor, "found_as": found_as, "due": vendor_info.due_date(
+        return {**out, "message": f"SAP has no vendor {who['number'].lstrip('0')}."}
+    return {**out, "vendor": vendor, "found_as": who["found_as"], "due": vendor_info.due_date(
         (vendor["terms"] or {}).get("net_days"), inv.sap_baseline_date, inv.invoice_date)}
+
+
+@router.get("/invoices/{invoice_id}/vendor-open-items")
+async def get_invoice_vendor_open_items(invoice_id: int, db: AsyncSession = Depends(get_db),
+                                        user: InternalUser = Depends(get_current_internal_user)):
+    """The vendor's posted, unpaid items in the invoice's company code (MIR4's OI button)."""
+    from app.services import vendor_open_items
+    from app.services.sap_entry import read_problem
+    inv = (await db.execute(select(Invoice).where(Invoice.id == invoice_id, Invoice.is_deleted == 0))).scalar_one_or_none()
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if not settings.SAP_ENABLED:
+        raise HTTPException(status_code=409, detail="SAP is not enabled.")
+    _ensure_dll()
+    try:
+        who = await _invoice_vendor(db, inv)
+    except Exception as exc:
+        logger.exception("Vendor of invoice %s not found in SAP", invoice_id)
+        raise HTTPException(status_code=502, detail=read_problem("The vendor", "LFA1", exc))
+    if not who["number"] or not who["company"]:
+        raise HTTPException(status_code=409, detail=who["message"] or "Match a PO first: it gives the company code.")
+    try:
+        found = await asyncio.to_thread(vendor_open_items.read, who["number"], who["company"])
+    except Exception as exc:
+        logger.exception("Open items of vendor %s not read", who["number"])
+        raise HTTPException(status_code=502, detail=read_problem("The open items", "BSIK", exc))
+    return {"vendor_number": who["number"].lstrip("0"), "company_code": who["company"], **found}
 
 
 @router.get("/invoices/{invoice_id}/sap-entry")
