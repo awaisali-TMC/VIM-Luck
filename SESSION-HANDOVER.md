@@ -22,7 +22,10 @@ Newest session first; §1–§5 below are from session 1 and are still accurate.
 - **#71 (1104-b) parked as 5105660765/2027:** MIR4 lists all the vendor's WHT codes with FB's base and amount empty. Open: does
   SAP fill them at posting? Waiting for Simulate in MIR4 and the saved WHT rows. Do not post or approve.
 - **Point 7 test:** POs 1120020508 (hose 70 x 6,750) and 1120020510 (cable 49 x 3,050), same vendor; need GRs, then a TEST PDF.
-- **SRB status (user asked, not built):** e.srb.gos.pk search page has no captcha; ASP.NET form by SNTN or CNIC. No search was made.
+- **SRB (Sindh) status** (`routers/srb.py`, `models/srb_status.py`, `SrbStatusRow`): the user searches on SRB's page and records
+  Active / Inactive / Not found, kept per vendor NTN, "check again" after 30 days. Display only, never blocks. **No automatic
+  lookup:** SRB's ATL search has a captcha and the portal's terms say "personal use"; do it only with SRB's permission or an API
+  (email to e.support@srb.gos.pk drafted for the client). The SRB POS API guide only reports sales, no status.
 - Invoice 68 has a misread vendor NTN (1363107, should be 1363707). `DEMO-…` test invoices are still in the lists.
 
 ## 2026-12-31 — read with the START HERE below

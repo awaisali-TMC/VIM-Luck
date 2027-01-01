@@ -51,3 +51,12 @@ export async function refreshToken() {
   const res = await api.post("/api/fbr/refresh-token");
   return res.data;
 }
+
+/** The vendor's SRB (Sindh) status as last recorded by a user. */
+export async function getSrbStatus(invoiceId) {
+  return (await api.get(`/api/srb/invoices/${invoiceId}`)).data;
+}
+
+export async function setSrbStatus(invoiceId, status) {
+  return (await api.put(`/api/srb/invoices/${invoiceId}`, { status })).data;
+}

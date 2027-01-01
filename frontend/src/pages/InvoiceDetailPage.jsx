@@ -40,6 +40,7 @@ import MultiCurrencyCard from "../components/detail/MultiCurrencyCard";
 import AttachmentsCard from "../components/detail/AttachmentsCard";
 import Modal from "../components/common/Modal";
 import GoodsReceiptsCard from "../components/detail/GoodsReceiptsCard";
+import SrbStatusRow from "../components/detail/SrbStatusRow";
 import WithholdingTaxCard from "../components/detail/WithholdingTaxCard";
 import { postInvoiceToSAP, fetchSAPTaxCodes, fetchSAPCurrencies, unparkInvoiceFromSAP, validateInvoiceForSAP, lookupSAPVendor, fetchSalesTaxCheck } from "../services/sapService";
 import { tokens } from "../styles/tokens";
@@ -1503,6 +1504,10 @@ export default function InvoiceDetailPage({ invoiceId, onBack, currentUser }) {
                       </div>
                     )}
                   </div>
+                )}
+                {currentUser && !isSupplierViewer && (
+                  <SrbStatusRow invoiceId={invoice.id} taxId={invoice.supplier_ntn}
+                    canEdit={["admin", "ap_manager", "ap_operator", "tax_manager"].includes(currentUser.role)} />
                 )}
               </div>
             ) : (

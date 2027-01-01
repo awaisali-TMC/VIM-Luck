@@ -32,6 +32,7 @@ from app.routers import agent_invoices as agent_invoices_router
 from app.routers import po_flip as po_flip_router
 from app.routers import reports as reports_router
 from app.routers import app_settings as app_settings_router
+from app.routers import srb as srb_router
 from app.models.product import Product  # noqa: F401 - ensure Product table is created
 
 logger = logging.getLogger(__name__)
@@ -240,6 +241,7 @@ app.include_router(products.router, dependencies=auth_dep)
 app.include_router(purchase_orders.router, dependencies=auth_dep)
 app.include_router(po_matching.router, dependencies=auth_dep)
 app.include_router(fbr.router, dependencies=auth_dep)
+app.include_router(srb_router.router, dependencies=auth_dep)  # vendor's SRB (Sindh) status, recorded by users
 app.include_router(audit_router.router, dependencies=auth_dep)
 app.include_router(workflows_router.router, dependencies=auth_dep)
 app.include_router(approvals_router.router, dependencies=auth_dep)
